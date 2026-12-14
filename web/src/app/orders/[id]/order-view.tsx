@@ -120,6 +120,18 @@ export function OrderView({ id }: { id: string }) {
           </p>
         )}
         <p className="mb-5 text-sm opacity-70">Delivery within {order.delivery_days} days</p>
+        {order.payment_due_at && (
+          <p className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+            {order.my_role === "buyer" ? "Pay before" : "Cancelled if not paid by"} {formatDateTime(order.payment_due_at)}
+          </p>
+        )}
+        {order.auto_completes_at && (
+          <p className="mb-4 rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-900 dark:bg-violet-950 dark:text-violet-200">
+            {order.my_role === "buyer"
+              ? `Review the delivery by ${formatDateTime(order.auto_completes_at)}. After that it is accepted for you and the seller is paid.`
+              : `Completes automatically on ${formatDateTime(order.auto_completes_at)} if the buyer does not respond.`}
+          </p>
+        )}
 
         <PaymentPanel order={order} onSettled={load} />
         <FormError message={actionError} />

@@ -84,7 +84,7 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 	authHandler := auth.NewHandler(auth.NewService(queries, tokens), tokens, cfg.CookieSecure)
 	listingHandler := listing.NewHandler(listing.NewService(queries))
 	simulatePayments := cfg.AppEnv == "development" && o.payments == nil
-	orderHandler := order.NewHandler(order.NewService(pool, cfg.PlatformFeeBPS), simulatePayments)
+	orderHandler := order.NewHandler(order.NewService(pool, cfg.OrderSettings()), simulatePayments)
 	payouts := o.payouts
 	if payouts == nil && cfg.AppEnv == "development" {
 		payouts = payout.NewSimulator()

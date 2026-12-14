@@ -93,7 +93,7 @@ Another seller's listing returns 404, not 403, so its existence is not revealed.
 ## Order state machine
 
 ```
-pending_payment --pay--> paid --start--> in_progress --deliver--> delivered --accept--> completed
+pending_payment --pay--> paid --start--> in_progress --deliver--> delivered --accept / auto_accept--> completed
       |                                      ^                        |
       +--cancel / expire--> cancelled        +----request_revision----+
 ```
@@ -107,11 +107,13 @@ pending_payment --pay--> paid --start--> in_progress --deliver--> delivered --ac
 | `deliver`          | seller | yes |
 | `request_revision` | buyer  | yes |
 | `accept`           | buyer  | no |
+| `auto_accept`      | system (background job) | no |
 
 - All rules live in one table in `api/internal/order/statemachine.go`, and a unit test checks every combination of status, action and party.
 - The status update is a compare-and-set (`WHERE status = <expected>`). If two requests race, exactly one wins and the other gets `409 conflict`; an integration test fires 10 concurrent actions to prove it.
 - Title, price and delivery time are copied from the listing when the order is placed, so later edits to the listing never change an existing order.
 - Every change is written to `order_events` in the same transaction, which gives each order a full history.
+- **Deadlines.** A background job runs every `JOBS_EVERY` (1 minute). It cancels orders still unpaid after `ORDER_PAYMENT_WINDOW` (25 hours, longer than the 24-hour invoice so a payment page never outlives its order). It also accepts deliveries the buyer has not answered within `AUTO_ACCEPT_AFTER` (3 days), which releases the escrow, so a silent buyer cannot hold the seller's money forever. Both deadlines are shown on the order page. A Postgres advisory lock lets only one API instance run the job at a time, and an order the buyer acts on at the last moment loses nothing: the compare-and-set makes the job skip it.
 - Without a Xendit key and with `APP_ENV=development`, the buyer can trigger `pay` to simulate a payment. It is recorded as a system action. With Xendit configured, or in any other environment, it is refused.
 
 ## Request protection
