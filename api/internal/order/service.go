@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -24,14 +25,23 @@ var (
 )
 
 type Service struct {
-	pool *pgxpool.Pool
-	q    *db.Queries
-	// feeBPS is the platform's cut in basis points (500 = 5%), applied to new orders.
-	feeBPS int64
+	pool     *pgxpool.Pool
+	q        *db.Queries
+	settings Settings
 }
 
-func NewService(pool *pgxpool.Pool, feeBPS int64) *Service {
-	return &Service{pool: pool, q: db.New(pool), feeBPS: feeBPS}
+// Settings are the marketplace's terms for new and running orders.
+type Settings struct {
+	// FeeBPS is the platform's cut in basis points (500 = 5%), fixed on each new order.
+	FeeBPS int64
+	// PaymentWindow is how long an order waits for payment before it is cancelled.
+	PaymentWindow time.Duration
+	// AutoAcceptAfter is how long a delivery waits for the buyer before it is accepted for them.
+	AutoAcceptAfter time.Duration
+}
+
+func NewService(pool *pgxpool.Pool, settings Settings) *Service {
+	return &Service{pool: pool, q: db.New(pool), settings: settings}
 }
 
 // PlatformFee is the platform's cut of amount, rounded down to whole rupiah.
@@ -83,7 +93,7 @@ func (s *Service) Create(ctx context.Context, buyerID, listingID uuid.UUID, requ
 			SellerID:     l.SellerID,
 			Title:        l.Title,
 			Amount:       l.Price,
-			PlatformFee:  PlatformFee(l.Price, s.feeBPS),
+			PlatformFee:  PlatformFee(l.Price, s.settings.FeeBPS),
 			DeliveryDays: l.DeliveryDays,
 			Requirements: strings.TrimSpace(requirements),
 		})

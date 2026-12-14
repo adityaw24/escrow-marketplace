@@ -6,6 +6,8 @@ import (
 
 	"github.com/caarlos0/env/v11"
 	"github.com/joho/godotenv"
+
+	"escrow-marketplace/api/internal/order"
 )
 
 type Config struct {
@@ -52,6 +54,23 @@ type Config struct {
 	PlatformFeeBPS int64 `env:"PLATFORM_FEE_BPS" envDefault:"500"`
 	// Smallest payout, in rupiah.
 	MinPayout int64 `env:"MIN_PAYOUT" envDefault:"10000"`
+
+	// Order deadlines, enforced by a background job every JobsEvery.
+	// An unpaid order is cancelled after OrderPaymentWindow (longer than the
+	// invoice, so an open payment page never outlives its order). A delivery
+	// the buyer does not answer is accepted for them after AutoAcceptAfter.
+	OrderPaymentWindow time.Duration `env:"ORDER_PAYMENT_WINDOW" envDefault:"25h"`
+	AutoAcceptAfter    time.Duration `env:"AUTO_ACCEPT_AFTER" envDefault:"72h"`
+	JobsEvery          time.Duration `env:"JOBS_EVERY" envDefault:"1m"`
+}
+
+// OrderSettings are the order terms taken from the config.
+func (c Config) OrderSettings() order.Settings {
+	return order.Settings{
+		FeeBPS:          c.PlatformFeeBPS,
+		PaymentWindow:   c.OrderPaymentWindow,
+		AutoAcceptAfter: c.AutoAcceptAfter,
+	}
 }
 
 // PaymentsEnabled reports whether real payments through Xendit are configured.
@@ -79,6 +98,9 @@ func Load() (Config, error) {
 	}
 	if cfg.PlatformFeeBPS < 0 || cfg.PlatformFeeBPS > 5000 {
 		return cfg, errors.New("PLATFORM_FEE_BPS must be between 0 and 5000 (50%)")
+	}
+	if cfg.OrderPaymentWindow <= cfg.InvoiceDuration {
+		return cfg, errors.New("ORDER_PAYMENT_WINDOW must be longer than INVOICE_DURATION, or orders could be cancelled while their payment page is still open")
 	}
 	if cfg.MinPayout < 1 {
 		return cfg, errors.New("MIN_PAYOUT must be at least 1")
