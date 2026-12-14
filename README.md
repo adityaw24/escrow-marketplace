@@ -7,6 +7,21 @@ A service marketplace where a buyer's payment is held in escrow and released to 
 - **Backend:** Go, Gin, PostgreSQL (pgx + sqlc), goose migrations, WebSockets, Xendit (payments and payouts)
 - **Frontend:** Next.js (App Router), TypeScript, Tailwind CSS
 
+## Live demo
+
+**https://escrow-marketplace-pi.vercel.app** (API: https://escrow-marketplace-api.fly.dev)
+
+| Role | Email | Password | Try |
+|---|---|---|---|
+| Buyer | `demo.buyer@example.com` | `demo-password-123` | Order a service, pay, chat with the seller, accept the delivery |
+| Seller | `demo.seller@example.com` | `demo-password-123` | Manage listings, start and deliver orders, see the wallet and request a payout |
+| Admin | `demo.admin@example.com` | `demo-password-123` | Overview of escrow balances, orders, payments, payouts and the ledger |
+
+- Use **Chrome or Edge**. The web app and the API are on different domains, so the session cookie is a partitioned third-party cookie, which Safari and Firefox (strict mode) block. See [Deploying](#deploying).
+- Xendit runs in **test mode**: no real money moves. On the Xendit payment page, pick a method and use its test or simulate option to complete the payment.
+- To see the whole flow, open the buyer and the seller in two browser profiles: chat is live, and the order updates for both.
+- These are shared demo accounts with demo data. Do not enter real personal or payment details.
+
 ## Architecture
 
 ```
