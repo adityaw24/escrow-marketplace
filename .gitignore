@@ -12,3 +12,5 @@ out/
 *.tsbuildinfo
 
 .DS_Store
+.neon
+.env.local
