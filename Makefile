@@ -1,6 +1,6 @@
 DB_URL ?= postgres://escrow:escrow@localhost:5433/escrow?sslmode=disable
 
-.PHONY: db-up db-down migrate-up migrate-down migrate-new sqlc api test web
+.PHONY: db-up db-down migrate-up migrate-down migrate-new sqlc api test test-integration web
 
 db-up:            ## Start Postgres in Docker
 	docker compose up -d --wait postgres
@@ -23,8 +23,15 @@ sqlc:             ## Regenerate Go code from queries/*.sql
 api:              ## Run the API on :8080
 	cd api && go run ./cmd/api
 
-test:             ## Run backend tests
+TEST_DB_URL ?= postgres://escrow:escrow@localhost:5433/escrow_test?sslmode=disable
+
+test:             ## Run backend unit tests
 	cd api && go test ./...
+
+test-integration: ## Run API tests against a real Postgres (wipes the escrow_test database)
+	docker compose exec -T postgres psql -U escrow -tAc "SELECT 1 FROM pg_database WHERE datname='escrow_test'" | grep -q 1 \
+		|| docker compose exec -T postgres createdb -U escrow escrow_test
+	cd api && TEST_DATABASE_URL="$(TEST_DB_URL)" go test -count=1 ./...
 
 web:              ## Run the Next.js frontend on :3001
 	cd web && npm run dev

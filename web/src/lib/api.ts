@@ -6,11 +6,34 @@ export type User = {
   created_at: string;
 };
 
+export type Category = "design" | "development" | "writing" | "marketing" | "video" | "other";
+export type ListingStatus = "active" | "paused" | "archived";
+
+export type Listing = {
+  id: string;
+  seller_id: string;
+  seller_name?: string;
+  title: string;
+  description: string;
+  category: Category;
+  price: number;
+  delivery_days: number;
+  status: ListingStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ListingInput = Pick<Listing, "title" | "description" | "category" | "price" | "delivery_days">;
+
+export type Page<T> = { items: T[]; page: number; page_size: number; total: number };
+
 export class ApiError extends Error {
   constructor(
     public status: number,
     public code: string,
     message: string,
+    /** Per-field messages when code is "validation_failed". */
+    public fields: Record<string, string> = {},
   ) {
     super(message);
   }
@@ -32,6 +55,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       res.status,
       body?.error?.code ?? "unknown_error",
       body?.error?.message ?? `Request failed (${res.status})`,
+      body?.error?.fields ?? {},
     );
   }
   return body as T;
@@ -44,4 +68,13 @@ export const authApi = {
     apiFetch<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify(input) }),
   logout: () => apiFetch<void>("/auth/logout", { method: "POST" }),
   me: () => apiFetch<{ user: User }>("/me"),
+};
+
+export const listingsApi = {
+  mine: () => apiFetch<{ items: Listing[] }>("/me/listings"),
+  create: (input: ListingInput) =>
+    apiFetch<{ listing: Listing }>("/listings", { method: "POST", body: JSON.stringify(input) }),
+  update: (id: string, input: Partial<ListingInput> & { status?: "active" | "paused" }) =>
+    apiFetch<{ listing: Listing }>(`/listings/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+  archive: (id: string) => apiFetch<void>(`/listings/${id}`, { method: "DELETE" }),
 };

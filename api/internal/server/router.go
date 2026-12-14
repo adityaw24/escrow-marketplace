@@ -13,12 +13,16 @@ import (
 	"escrow-marketplace/api/internal/auth"
 	"escrow-marketplace/api/internal/config"
 	"escrow-marketplace/api/internal/db"
+	"escrow-marketplace/api/internal/httpx"
+	"escrow-marketplace/api/internal/listing"
 )
 
 func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
 	if cfg.AppEnv == "production" {
 		gin.SetMode(gin.ReleaseMode)
 	}
+
+	httpx.UseJSONFieldNames()
 
 	r := gin.New()
 	r.Use(gin.Recovery(), requestLogger())
@@ -33,6 +37,7 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
 	queries := db.New(pool)
 	tokens := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
 	authHandler := auth.NewHandler(auth.NewService(queries, tokens), tokens, cfg.CookieSecure)
+	listingHandler := listing.NewHandler(listing.NewService(queries))
 
 	r.GET("/healthz", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
@@ -51,8 +56,17 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
 		a.POST("/login", authHandler.Login)
 		a.POST("/logout", authHandler.Logout)
 
+		v1.GET("/listings", listingHandler.Search)
+		v1.GET("/listings/:id", listingHandler.Get)
+
 		protected := v1.Group("", auth.RequireAuth(tokens))
 		protected.GET("/me", authHandler.Me)
+
+		seller := protected.Group("", auth.RequireRole("seller"))
+		seller.GET("/me/listings", listingHandler.Mine)
+		seller.POST("/listings", listingHandler.Create)
+		seller.PATCH("/listings/:id", listingHandler.Update)
+		seller.DELETE("/listings/:id", listingHandler.Archive)
 	}
 
 	return r

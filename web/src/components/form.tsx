@@ -11,16 +11,26 @@ export function AuthCard({ title, children }: { title: string; children: ReactNo
   );
 }
 
-export function Field({ label, ...props }: { label: string } & InputHTMLAttributes<HTMLInputElement>) {
+export const inputClass =
+  "w-full rounded-md border border-black/15 bg-transparent px-3 py-2 outline-none focus:border-emerald-600 dark:border-white/20";
+
+export function Field({
+  label,
+  error,
+  ...props
+}: { label: string; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="mb-4 block text-sm">
       <span className="mb-1 block font-medium">{label}</span>
-      <input
-        {...props}
-        className="w-full rounded-md border border-black/15 bg-transparent px-3 py-2 outline-none focus:border-emerald-600 dark:border-white/20"
-      />
+      <input {...props} aria-invalid={error ? true : undefined} className={inputClass} />
+      <FieldError message={error} />
     </label>
   );
+}
+
+export function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return <span className="mt-1 block text-xs text-red-600 dark:text-red-400">{message}</span>;
 }
 
 export function SubmitButton({ pending, children }: { pending: boolean; children: ReactNode }) {
