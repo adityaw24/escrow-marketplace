@@ -39,11 +39,16 @@ export class ApiError extends Error {
   }
 }
 
-// apiFetch calls the Go API through the same-origin /api rewrite.
+// The API lives on its own origin (in production a subdomain such as
+// https://api.yourdomain.com). NEXT_PUBLIC_ values are inlined at build time.
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+
+// apiFetch calls the Go API from the browser. credentials: "include" sends the
+// httpOnly session cookie, which the API sets on its own domain.
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`/api/v1${path}`, {
+  const res = await fetch(`${API_URL}/api/v1${path}`, {
     ...init,
-    credentials: "same-origin",
+    credentials: "include",
     headers: { "Content-Type": "application/json", ...init.headers },
   });
 

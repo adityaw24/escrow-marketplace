@@ -10,11 +10,17 @@ A service marketplace where a buyer's payment is held in escrow and released to 
 ## Architecture
 
 ```
- browser ──▶ Next.js :3001 ── /api/* rewrite ──▶ Go API :8080 ──▶ PostgreSQL
-                  └── Server Components call the API directly ──┘
+                 pages                         API calls (fetch, credentials: include)
+ browser ───────────────▶ web: yourdomain.com      browser ──────────▶ api.yourdomain.com
+                          Next.js on Vercel                            Go API on Fly.io ──▶ PostgreSQL
+                               │                                               ▲
+                               └──── Server Components fetch public data ──────┘
 ```
 
-The browser only talks to Next.js, so the site and the API share one origin and the session cookie works without CORS. Request protection (rate limits, body limits, request IDs) lives in the API itself, so it applies to every caller.
+- The web app and the API run on separate subdomains of one domain, so each can be deployed and scaled on its own.
+- The browser calls the API directly. The API sees the real client IP, which its per-IP rate limits need.
+- The API sets the `httpOnly` session cookie on its own host. `yourdomain.com` and `api.yourdomain.com` are the same *site*, so `SameSite=Lax` cookies are sent on these calls.
+- CORS allows only the web app's origin. Requests from any other origin are refused with 403 before reaching a handler, which also blocks cross-site form posts (CSRF).
 
 ## Status
 
@@ -45,7 +51,7 @@ make api                           # API on :8080
 make web                           # Next.js on :3001
 ```
 
-Open **http://localhost:3001**.
+Open **http://localhost:3001**. The browser calls the API on http://localhost:8080 (`NEXT_PUBLIC_API_URL`).
 
 ## API
 
@@ -76,6 +82,68 @@ Errors always have the shape `{"error": {"code": "...", "message": "..."}}`. Val
 ```
 
 Another seller's listing returns 404, not 403, so its existence is not revealed.
+
+## Order state machine
+
+```
+pending_payment --pay--> paid --start--> in_progress --deliver--> delivered --accept--> completed
+      |                                      ^                        |
+      +--cancel / expire--> cancelled        +----request_revision----+
+```
+
+| Action             | Who    | Note required |
+| ------------------ | ------ | ------------- |
+| `pay`              | system (payment webhook) | no |
+| `cancel`           | buyer  | no |
+| `expire`           | system (background job) | no |
+| `start`            | seller | no |
+| `deliver`          | seller | yes |
+| `request_revision` | buyer  | yes |
+| `accept`           | buyer  | no |
+
+- All rules live in one table in `api/internal/order/statemachine.go`, and a unit test checks every combination of status, action and party.
+- The status update is a compare-and-set (`WHERE status = <expected>`). If two requests race, exactly one wins and the other gets `409 conflict`; an integration test fires 10 concurrent actions to prove it.
+- Title, price and delivery time are copied from the listing when the order is placed, so later edits to the listing never change an existing order.
+- Every change is written to `order_events` in the same transaction, which gives each order a full history.
+- With `APP_ENV=development`, the buyer can trigger `pay` to simulate a payment. It is recorded as a system action, and the route refuses it in any other environment.
+
+## Request protection
+
+Middleware in `api/internal/middleware` runs on every API request.
+
+| Policy | Default | Why |
+| ------ | ------- | --- |
+| Rate limit on `/api/v1/*`, per client IP | 20 requests/s, burst 40 | Protects the API from floods |
+| Rate limit on login and register, per client IP | 5 per minute | Slows down password guessing |
+| Request body limit | 1 MiB | Rejects oversized bodies, chunked ones included |
+| `X-Request-ID` | Kept if well-formed, otherwise generated | Returned to the client and written to every log line |
+| Security headers | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`; HSTS when `HSTS=true` | Safer defaults |
+
+Blocked requests get `429` with `Retry-After`. All limits are environment variables (see `api/.env.example`); a rate of `0` turns a limit off.
+
+**Client IP.** By default the client IP is the TCP peer, and `X-Forwarded-For` is ignored, so clients cannot fake their IP to escape the limits. When the API is only reachable through a hosting platform, set `CLIENT_IP_HEADER` to the header that platform sets (Fly.io: `Fly-Client-IP`, Cloudflare: `CF-Connecting-IP`).
+
+## Deploying
+
+Both apps need a custom domain. If the web app stays on `*.vercel.app`, the API cookie becomes a third-party cookie, which browsers increasingly block, and login breaks.
+
+**API** (for example `api.yourdomain.com` on Fly.io)
+
+| Variable | Value |
+| -------- | ----- |
+| `APP_ENV` | `production` (also disables simulated payments) |
+| `CORS_ORIGINS` | `https://yourdomain.com` |
+| `COOKIE_SECURE` | `true` |
+| `HSTS` | `true` |
+| `CLIENT_IP_HEADER` | `Fly-Client-IP` on Fly.io |
+| `DATABASE_URL`, `JWT_SECRET` | secrets |
+
+**Web** (for example `yourdomain.com` on Vercel)
+
+| Variable | Value |
+| -------- | ----- |
+| `NEXT_PUBLIC_API_URL` | `https://api.yourdomain.com`. It is inlined at build time, so rebuild after changing it |
+| `API_URL` | optional private address for Server Components |
 
 ## Order state machine
 

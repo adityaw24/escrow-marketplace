@@ -14,10 +14,17 @@ type Config struct {
 	DatabaseURL string        `env:"DATABASE_URL,required"`
 	JWTSecret   string        `env:"JWT_SECRET,required"`
 	JWTTTL      time.Duration `env:"JWT_TTL" envDefault:"24h"`
-	CORSOrigins []string      `env:"CORS_ORIGINS" envSeparator:"," envDefault:"http://localhost:3001"`
-	// Proxies allowed to report the client IP in X-Forwarded-For: the Next.js server.
-	TrustedProxies []string `env:"TRUSTED_PROXIES" envSeparator:"," envDefault:"127.0.0.1,::1"`
-	CookieSecure   bool     `env:"COOKIE_SECURE" envDefault:"false"`
+	// The web app's origins. Browsers on any other origin cannot call the API
+	// with the session cookie, and their writes are rejected (CSRF protection).
+	CORSOrigins  []string `env:"CORS_ORIGINS" envSeparator:"," envDefault:"http://localhost:3001"`
+	CookieSecure bool     `env:"COOKIE_SECURE" envDefault:"false"`
+
+	// How to find the client IP for rate limits. By default it is the TCP peer.
+	// Set ClientIPHeader when the API is only reachable through a platform that
+	// sets the header itself (Fly.io: Fly-Client-IP, Cloudflare: CF-Connecting-IP).
+	ClientIPHeader string `env:"CLIENT_IP_HEADER"`
+	// Proxies allowed to report the client IP in X-Forwarded-For. Empty trusts none.
+	TrustedProxies []string `env:"TRUSTED_PROXIES" envSeparator:","`
 
 	// Per client IP. A rate of 0 turns that limit off.
 	APIRatePerSecond  float64 `env:"API_RATE_PER_SECOND" envDefault:"20"`

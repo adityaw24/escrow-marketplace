@@ -27,10 +27,13 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
 	httpx.UseJSONFieldNames()
 
 	r := gin.New()
-	// Only these proxies (the Next.js server) may tell us the client's IP;
-	// from anyone else X-Forwarded-For is ignored, so it cannot be faked.
+	// Rate limits key on the client IP, so it must not be fakeable: by default
+	// it is the TCP peer, and X-Forwarded-For is only read from trusted proxies.
 	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		panic(err)
+	}
+	if cfg.ClientIPHeader != "" {
+		r.TrustedPlatform = cfg.ClientIPHeader
 	}
 	r.Use(
 		gin.Recovery(),
@@ -38,10 +41,14 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
 		requestLogger(),
 		middleware.SecurityHeaders(cfg.HSTS),
 	)
+	// The web app runs on another origin (for example domain.com calling
+	// api.domain.com). Requests carrying any other Origin are refused with 403,
+	// which also blocks cross-site form posts and fetches (CSRF).
 	r.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.CORSOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE"},
-		AllowHeaders:     []string{"Content-Type"},
+		AllowHeaders:     []string{"Content-Type", middleware.RequestIDHeader},
+		ExposeHeaders:    []string{middleware.RequestIDHeader, "Retry-After"},
 		AllowCredentials: true,
 		MaxAge:           12 * time.Hour,
 	}))
