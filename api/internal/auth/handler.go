@@ -13,13 +13,25 @@ import (
 )
 
 type Handler struct {
-	svc          *Service
-	tokens       *TokenManager
-	cookieSecure bool
+	svc    *Service
+	tokens *TokenManager
+	cookie CookieOptions
 }
 
-func NewHandler(svc *Service, tokens *TokenManager, cookieSecure bool) *Handler {
-	return &Handler{svc: svc, tokens: tokens, cookieSecure: cookieSecure}
+// CookieOptions controls the session cookie.
+type CookieOptions struct {
+	// Secure sends the cookie over HTTPS only.
+	Secure bool
+	// CrossSite is for a web app and API on different sites (no shared
+	// domain): SameSite=None, so the browser sends the cookie on the web
+	// app's cross-site calls, and Partitioned (CHIPS), so it is kept only for
+	// that web app. Browsers that block third-party cookies may still refuse
+	// it; serving both from one domain avoids this. Requires Secure.
+	CrossSite bool
+}
+
+func NewHandler(svc *Service, tokens *TokenManager, cookie CookieOptions) *Handler {
+	return &Handler{svc: svc, tokens: tokens, cookie: cookie}
 }
 
 // UserResponse is the public shape of a user: never include password_hash.
@@ -107,6 +119,12 @@ func (h *Handler) Me(c *gin.Context) {
 }
 
 func (h *Handler) setSessionCookie(c *gin.Context, value string, maxAge int) {
-	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(CookieName, value, maxAge, "/", "", h.cookieSecure, true)
+	ck := &http.Cookie{
+		Name: CookieName, Value: value, Path: "/", MaxAge: maxAge,
+		Secure: h.cookie.Secure, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	}
+	if h.cookie.CrossSite {
+		ck.SameSite, ck.Partitioned = http.SameSiteNoneMode, true
+	}
+	http.SetCookie(c.Writer, ck)
 }

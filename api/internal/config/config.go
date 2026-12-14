@@ -20,6 +20,10 @@ type Config struct {
 	// with the session cookie, and their writes are rejected (CSRF protection).
 	CORSOrigins  []string `env:"CORS_ORIGINS" envSeparator:"," envDefault:"http://localhost:3001"`
 	CookieSecure bool     `env:"COOKIE_SECURE" envDefault:"false"`
+	// Only for a web app and API without a shared domain (*.vercel.app with
+	// *.fly.dev): send the session cookie cross-site. Needs COOKIE_SECURE.
+	// With one domain (yourdomain.com and api.yourdomain.com) leave it off.
+	CookieCrossSite bool `env:"COOKIE_CROSS_SITE" envDefault:"false"`
 
 	// How to find the client IP for rate limits. By default it is the TCP peer.
 	// Set ClientIPHeader when the API is only reachable through a platform that
@@ -102,6 +106,9 @@ func Load() (Config, error) {
 	}
 	if cfg.PlatformFeeBPS < 0 || cfg.PlatformFeeBPS > 5000 {
 		return cfg, errors.New("PLATFORM_FEE_BPS must be between 0 and 5000 (50%)")
+	}
+	if cfg.CookieCrossSite && !cfg.CookieSecure {
+		return cfg, errors.New("COOKIE_CROSS_SITE needs COOKIE_SECURE=true: browsers drop SameSite=None cookies without Secure")
 	}
 	if cfg.OrderPaymentWindow <= cfg.InvoiceDuration {
 		return cfg, errors.New("ORDER_PAYMENT_WINDOW must be longer than INVOICE_DURATION, or orders could be cancelled while their payment page is still open")

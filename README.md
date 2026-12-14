@@ -143,7 +143,9 @@ Blocked requests get `429` with `Retry-After`. All limits are environment variab
 
 ## Deploying
 
-The API runs on Fly.io as one Docker image; the web app runs on Vercel. Both need a custom domain on the same site, for example `yourdomain.com` (web) and `api.yourdomain.com` (API). If the web app stays on `*.vercel.app`, the API cookie becomes a third-party cookie, which browsers increasingly block, and login breaks.
+The API runs on Fly.io as one Docker image; the web app runs on Vercel. Both should use a custom domain on the same site, for example `yourdomain.com` (web) and `api.yourdomain.com` (API), so the session cookie is first-party.
+
+**Without a domain** (`*.vercel.app` calling `*.fly.dev`), the two are different sites and a `SameSite=Lax` cookie is never sent, so login fails. Set `COOKIE_CROSS_SITE=true` (with `COOKIE_SECURE=true`) to send it as `SameSite=None; Partitioned`. Partitioned (CHIPS) means the browser keeps it only for the web app's site. This works in Chrome and Edge. Browsers that block third-party cookies (Safari, Firefox in strict mode) still refuse it, so treat it as a demo setup. CSRF protection still holds: the API refuses requests whose `Origin` is not in `CORS_ORIGINS`, and JSON requests always need a preflight.
 
 **The image.** `api/Dockerfile` builds a static binary into a distroless, non-root image of about 40 MB. The migrations are embedded in the binary:
 
