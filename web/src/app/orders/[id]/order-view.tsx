@@ -106,6 +106,19 @@ export function OrderView({ id }: { id: string }) {
       <aside className="h-fit rounded-xl border border-black/10 p-5 dark:border-white/15">
         <p className="text-sm opacity-60">Amount</p>
         <p className="mb-1 text-2xl font-semibold">{formatRupiah(order.amount)}</p>
+        {order.my_role === "seller" && order.platform_fee > 0 && (
+          <p className="text-sm opacity-70">
+            You receive {formatRupiah(order.amount - order.platform_fee)} after a{" "}
+            {formatRupiah(order.platform_fee)} platform fee
+          </p>
+        )}
+        {order.my_role === "buyer" && order.status !== "pending_payment" && order.status !== "cancelled" && (
+          <p className="text-sm opacity-70">
+            {order.status === "completed"
+              ? "Released to the seller."
+              : "Held in escrow until you accept the work."}
+          </p>
+        )}
         <p className="mb-5 text-sm opacity-70">Delivery within {order.delivery_days} days</p>
 
         <PaymentPanel order={order} onSettled={load} />

@@ -14,6 +14,7 @@ import (
 
 	"escrow-marketplace/api/internal/config"
 	"escrow-marketplace/api/internal/payment"
+	"escrow-marketplace/api/internal/payout"
 	"escrow-marketplace/api/internal/server"
 )
 
@@ -53,6 +54,16 @@ func run() error {
 		slog.Info("payments enabled", "provider", "xendit")
 	} else {
 		slog.Warn("XENDIT_SECRET_KEY not set: payments are simulated (development only)")
+	}
+	if cfg.PayoutsEnabled() {
+		xendit := payout.NewXendit(cfg.XenditPayoutSecretKey, cfg.XenditBaseURL)
+		opts = append(opts, server.WithPayoutProvider(xendit))
+		// Catches payouts whose webhook never arrived, and creations with an unknown outcome.
+		payouts := payout.NewService(pool, xendit, cfg.MinPayout)
+		go payouts.RunReconciler(ctx, cfg.PaymentReconcileEvery)
+		slog.Info("payouts enabled", "provider", "xendit")
+	} else {
+		slog.Warn("XENDIT_PAYOUT_SECRET_KEY not set: payouts are simulated (development only)")
 	}
 
 	srv := &http.Server{
