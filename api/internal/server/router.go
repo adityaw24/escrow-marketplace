@@ -15,6 +15,7 @@ import (
 	"escrow-marketplace/api/internal/db"
 	"escrow-marketplace/api/internal/httpx"
 	"escrow-marketplace/api/internal/listing"
+	"escrow-marketplace/api/internal/order"
 )
 
 func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
@@ -38,6 +39,7 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
 	tokens := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
 	authHandler := auth.NewHandler(auth.NewService(queries, tokens), tokens, cfg.CookieSecure)
 	listingHandler := listing.NewHandler(listing.NewService(queries))
+	orderHandler := order.NewHandler(order.NewService(pool), cfg.AppEnv == "development")
 
 	r.GET("/healthz", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
@@ -61,6 +63,10 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
 
 		protected := v1.Group("", auth.RequireAuth(tokens))
 		protected.GET("/me", authHandler.Me)
+		protected.GET("/me/orders", orderHandler.List)
+		protected.GET("/orders/:id", orderHandler.Get)
+		protected.POST("/orders/:id/actions", orderHandler.Act)
+		protected.POST("/orders", auth.RequireRole("buyer"), orderHandler.Create)
 
 		seller := protected.Group("", auth.RequireRole("seller"))
 		seller.GET("/me/listings", listingHandler.Mine)

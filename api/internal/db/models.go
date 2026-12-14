@@ -23,6 +23,35 @@ type Listing struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 }
 
+type Order struct {
+	ID           uuid.UUID  `json:"id"`
+	ListingID    uuid.UUID  `json:"listing_id"`
+	BuyerID      uuid.UUID  `json:"buyer_id"`
+	SellerID     uuid.UUID  `json:"seller_id"`
+	Title        string     `json:"title"`
+	Amount       int64      `json:"amount"`
+	DeliveryDays int32      `json:"delivery_days"`
+	Requirements string     `json:"requirements"`
+	Status       string     `json:"status"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	PaidAt       *time.Time `json:"paid_at"`
+	DeliveredAt  *time.Time `json:"delivered_at"`
+	CompletedAt  *time.Time `json:"completed_at"`
+	CancelledAt  *time.Time `json:"cancelled_at"`
+}
+
+type OrderEvent struct {
+	ID         int64      `json:"id"`
+	OrderID    uuid.UUID  `json:"order_id"`
+	ActorID    *uuid.UUID `json:"actor_id"`
+	Action     string     `json:"action"`
+	FromStatus *string    `json:"from_status"`
+	ToStatus   string     `json:"to_status"`
+	Note       string     `json:"note"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
 type User struct {
 	ID           uuid.UUID `json:"id"`
 	Email        string    `json:"email"`
