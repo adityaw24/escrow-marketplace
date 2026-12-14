@@ -62,6 +62,10 @@ type Config struct {
 	OrderPaymentWindow time.Duration `env:"ORDER_PAYMENT_WINDOW" envDefault:"25h"`
 	AutoAcceptAfter    time.Duration `env:"AUTO_ACCEPT_AFTER" envDefault:"72h"`
 	JobsEvery          time.Duration `env:"JOBS_EVERY" envDefault:"1m"`
+
+	// Chat messages a user may send per minute (with a burst of ChatBurst). 0 turns the limit off.
+	ChatMessagesPerMinute float64 `env:"CHAT_MESSAGES_PER_MINUTE" envDefault:"30"`
+	ChatBurst             int     `env:"CHAT_BURST" envDefault:"10"`
 }
 
 // OrderSettings are the order terms taken from the config.

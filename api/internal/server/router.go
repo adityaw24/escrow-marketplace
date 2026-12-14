@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"escrow-marketplace/api/internal/auth"
+	"escrow-marketplace/api/internal/chat"
 	"escrow-marketplace/api/internal/config"
 	"escrow-marketplace/api/internal/db"
 	"escrow-marketplace/api/internal/httpx"
@@ -24,6 +25,7 @@ import (
 type options struct {
 	payments payment.Provider
 	payouts  payout.Provider
+	chatHub  *chat.Hub
 }
 
 type Option func(*options)
@@ -32,6 +34,12 @@ type Option func(*options)
 // are simulated in development and unavailable elsewhere.
 func WithPaymentProvider(p payment.Provider) Option {
 	return func(o *options) { o.payments = p }
+}
+
+// WithChatHub streams chat messages live. The caller runs the hub. Without
+// it, messages can be sent and listed but not streamed.
+func WithChatHub(h *chat.Hub) Option {
+	return func(o *options) { o.chatHub = h }
 }
 
 // WithPayoutProvider sends sellers' payouts through p. Without it, payouts
@@ -134,6 +142,15 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 		protected.GET("/orders/:id", orderHandler.Get)
 		protected.POST("/orders/:id/actions", orderHandler.Act)
 		protected.POST("/orders", auth.RequireRole("buyer"), orderHandler.Create)
+
+		var chatLimit *middleware.KeyedLimiter
+		if cfg.ChatMessagesPerMinute > 0 {
+			chatLimit = middleware.NewKeyedLimiter(cfg.ChatMessagesPerMinute/60, cfg.ChatBurst)
+		}
+		chatHandler := chat.NewHandler(chat.NewService(pool), o.chatHub, chatLimit, cfg.CORSOrigins)
+		protected.GET("/orders/:id/messages", chatHandler.List)
+		protected.POST("/orders/:id/messages", chatHandler.Send)
+		protected.GET("/orders/:id/messages/ws", chatHandler.Stream)
 
 		if o.payments != nil {
 			paymentHandler := payment.NewHandler(
