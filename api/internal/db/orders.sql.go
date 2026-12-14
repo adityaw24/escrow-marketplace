@@ -143,6 +143,33 @@ func (q *Queries) InsertOrderEvent(ctx context.Context, arg InsertOrderEventPara
 	return err
 }
 
+const listDeliveredOrdersBefore = `-- name: ListDeliveredOrdersBefore :many
+SELECT id FROM orders
+WHERE status = 'delivered' AND delivered_at < $1
+ORDER BY delivered_at
+LIMIT 100
+`
+
+func (q *Queries) ListDeliveredOrdersBefore(ctx context.Context, deliveredAt *time.Time) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listDeliveredOrdersBefore, deliveredAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrderEvents = `-- name: ListOrderEvents :many
 SELECT e.id, e.actor_id, u.name AS actor_name, e.action, e.from_status, e.to_status, e.note, e.created_at
 FROM order_events e
@@ -228,6 +255,33 @@ func (q *Queries) ListOrdersForUser(ctx context.Context, userID uuid.UUID) ([]Or
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnpaidOrdersBefore = `-- name: ListUnpaidOrdersBefore :many
+SELECT id FROM orders
+WHERE status = 'pending_payment' AND created_at < $1
+ORDER BY created_at
+LIMIT 100
+`
+
+func (q *Queries) ListUnpaidOrdersBefore(ctx context.Context, createdAt time.Time) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listUnpaidOrdersBefore, createdAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

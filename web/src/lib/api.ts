@@ -106,6 +106,10 @@ export type Order = {
   delivered_at: string | null;
   completed_at: string | null;
   cancelled_at: string | null;
+  /** While unpaid: when the order is cancelled automatically. */
+  payment_due_at: string | null;
+  /** While delivered: when the order completes automatically if the buyer does not answer. */
+  auto_completes_at: string | null;
 };
 
 export type OrderEvent = {

@@ -33,6 +33,7 @@ const (
 	ActionDeliver         Action = "deliver"
 	ActionRequestRevision Action = "request_revision"
 	ActionAccept          Action = "accept"
+	ActionAutoAccept      Action = "auto_accept"
 )
 
 var (
@@ -50,9 +51,11 @@ type rule struct {
 
 // rules is the whole state machine. Every status change in the system goes through it.
 //
-//	pending_payment --pay--> paid --start--> in_progress --deliver--> delivered --accept--> completed
+//	pending_payment --pay--> paid --start--> in_progress --deliver--> delivered --accept/auto_accept--> completed
 //	      |                                      ^                        |
 //	      +--cancel/expire--> cancelled          +----request_revision----+
+//
+// expire and auto_accept are run by a background job when the buyer does not act in time.
 var rules = map[Action]rule{
 	ActionPay:             {from: StatusPendingPayment, to: StatusPaid, by: PartySystem},
 	ActionCancel:          {from: StatusPendingPayment, to: StatusCancelled, by: PartyBuyer},
@@ -61,11 +64,12 @@ var rules = map[Action]rule{
 	ActionDeliver:         {from: StatusInProgress, to: StatusDelivered, by: PartySeller, needsNote: true},
 	ActionRequestRevision: {from: StatusDelivered, to: StatusInProgress, by: PartyBuyer, needsNote: true},
 	ActionAccept:          {from: StatusDelivered, to: StatusCompleted, by: PartyBuyer},
+	ActionAutoAccept:      {from: StatusDelivered, to: StatusCompleted, by: PartySystem},
 }
 
 // actionOrder keeps AvailableActions output stable for the UI.
 var actionOrder = []Action{
-	ActionPay, ActionStart, ActionDeliver, ActionAccept, ActionRequestRevision, ActionCancel, ActionExpire,
+	ActionPay, ActionStart, ActionDeliver, ActionAccept, ActionRequestRevision, ActionCancel, ActionExpire, ActionAutoAccept,
 }
 
 // Next returns the status after party performs action on an order in status current.

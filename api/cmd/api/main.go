@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"escrow-marketplace/api/internal/config"
+	"escrow-marketplace/api/internal/jobs"
 	"escrow-marketplace/api/internal/payment"
 	"escrow-marketplace/api/internal/payout"
 	"escrow-marketplace/api/internal/server"
@@ -43,6 +44,8 @@ func run() error {
 	if err := pool.Ping(ctx); err != nil {
 		return err
 	}
+
+	go jobs.NewRunner(pool, cfg.OrderSettings()).Run(ctx, cfg.JobsEvery)
 
 	var opts []server.Option
 	if cfg.PaymentsEnabled() {

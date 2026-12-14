@@ -40,3 +40,15 @@ FROM order_events e
 LEFT JOIN users u ON u.id = e.actor_id
 WHERE e.order_id = $1
 ORDER BY e.id;
+
+-- name: ListUnpaidOrdersBefore :many
+SELECT id FROM orders
+WHERE status = 'pending_payment' AND created_at < $1
+ORDER BY created_at
+LIMIT 100;
+
+-- name: ListDeliveredOrdersBefore :many
+SELECT id FROM orders
+WHERE status = 'delivered' AND delivered_at < $1
+ORDER BY delivered_at
+LIMIT 100;

@@ -45,6 +45,9 @@ type Response struct {
 	DeliveredAt  *time.Time `json:"delivered_at"`
 	CompletedAt  *time.Time `json:"completed_at"`
 	CancelledAt  *time.Time `json:"cancelled_at"`
+	// When the order is cancelled if still unpaid, or completed if the buyer does not answer the delivery.
+	PaymentDueAt    *time.Time `json:"payment_due_at"`
+	AutoCompletesAt *time.Time `json:"auto_completes_at"`
 }
 
 type EventResponse struct {
@@ -56,13 +59,27 @@ type EventResponse struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-func toResponse(o db.Order, role Party) Response {
-	return Response{
+func (h *Handler) toResponse(o db.Order, role Party) Response {
+	r := Response{
 		ID: o.ID.String(), ListingID: o.ListingID.String(), BuyerID: o.BuyerID.String(), SellerID: o.SellerID.String(),
 		Title: o.Title, Amount: o.Amount, PlatformFee: o.PlatformFee, DeliveryDays: o.DeliveryDays, Requirements: o.Requirements,
 		Status: o.Status, MyRole: role, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt,
 		PaidAt: o.PaidAt, DeliveredAt: o.DeliveredAt, CompletedAt: o.CompletedAt, CancelledAt: o.CancelledAt,
 	}
+	st := h.svc.settings
+	switch Status(o.Status) {
+	case StatusPendingPayment:
+		if st.PaymentWindow > 0 {
+			t := o.CreatedAt.Add(st.PaymentWindow)
+			r.PaymentDueAt = &t
+		}
+	case StatusDelivered:
+		if st.AutoAcceptAfter > 0 && o.DeliveredAt != nil {
+			t := o.DeliveredAt.Add(st.AutoAcceptAfter)
+			r.AutoCompletesAt = &t
+		}
+	}
+	return r
 }
 
 type createRequest struct {
@@ -86,7 +103,7 @@ func (h *Handler) Create(c *gin.Context) {
 	if h.handleErr(c, err, "create order") {
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"order": toResponse(o, PartyBuyer)})
+	c.JSON(http.StatusCreated, gin.H{"order": h.toResponse(o, PartyBuyer)})
 }
 
 // List handles GET /me/orders: orders where the user is the buyer or the seller.
@@ -99,7 +116,7 @@ func (h *Handler) List(c *gin.Context) {
 	items := make([]Response, 0, len(orders))
 	for _, o := range orders {
 		role, _ := PartyOf(o, userID)
-		items = append(items, toResponse(o, role))
+		items = append(items, h.toResponse(o, role))
 	}
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
@@ -131,7 +148,7 @@ func (h *Handler) Get(c *gin.Context) {
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"order":             toResponse(o, party),
+		"order":             h.toResponse(o, party),
 		"available_actions": h.availableActions(Status(o.Status), party),
 		"events":            history,
 	})
@@ -172,7 +189,7 @@ func (h *Handler) Act(c *gin.Context) {
 		return
 	}
 	role, _ := PartyOf(o, userID)
-	c.JSON(http.StatusOK, gin.H{"order": toResponse(o, role), "available_actions": h.availableActions(Status(o.Status), role)})
+	c.JSON(http.StatusOK, gin.H{"order": h.toResponse(o, role), "available_actions": h.availableActions(Status(o.Status), role)})
 }
 
 func (h *Handler) availableActions(status Status, party Party) []Action {

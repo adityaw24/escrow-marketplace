@@ -47,6 +47,7 @@ export const EVENT_LABEL: Record<string, string> = {
   deliver: "delivered the work",
   request_revision: "requested a revision",
   accept: "accepted the delivery",
+  auto_accept: "completed the order automatically",
 };
 
 const dateTime = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" });
