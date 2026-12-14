@@ -10,8 +10,9 @@ kill_timeout = "15s" # the API drains requests for up to 10s on shutdown
   dockerfile = "Dockerfile"
 
 [deploy]
-  # Runs once per deploy, before the new version takes traffic.
-  release_command = "/app/api migrate"
+  # Runs once per deploy, before the new version takes traffic. It is passed
+  # to the image's ENTRYPOINT (/app/api), so it is only the subcommand.
+  release_command = "migrate"
 
 [env]
   APP_ENV = "production"

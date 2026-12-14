@@ -33,7 +33,7 @@ A service marketplace where a buyer's payment is held in escrow and released to 
 - [x] Realtime chat per order over WebSocket, across API instances with Postgres LISTEN/NOTIFY
 - [x] Admin dashboard: totals, the books, orders (with history and chat for disputes), payments and payouts that need a person
 - [x] Production image and deploy config (Fly.io for the API, Vercel for the web app)
-- [ ] Live deployment
+- [x] Live: web on Vercel (https://escrow-marketplace-pi.vercel.app), API on Fly.io (https://escrow-marketplace-api.fly.dev), Postgres on Neon, Xendit in test mode
 
 ## Run locally
 
@@ -152,7 +152,7 @@ The API runs on Fly.io as one Docker image; the web app runs on Vercel. Both sho
 | Command | Does |
 | ------- | ---- |
 | `/app/api` | Serves the API (also runs the payment and payout status checks, the order deadline job and the chat hub) |
-| `/app/api migrate` | Applies pending migrations; Fly runs it before each release (`release_command`) |
+| `/app/api migrate` | Applies pending migrations; Fly runs it before each release (`release_command = "migrate"`, passed to the entrypoint) |
 | `/app/api promote-admin <email>` | Makes a registered user an admin |
 
 CI builds the image on every pull request.
