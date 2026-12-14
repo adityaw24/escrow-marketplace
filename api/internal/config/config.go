@@ -34,7 +34,19 @@ type Config struct {
 	MaxBodyBytes      int64   `env:"MAX_BODY_BYTES" envDefault:"1048576"`
 	// Send Strict-Transport-Security. Enable only when served over HTTPS.
 	HSTS bool `env:"HSTS" envDefault:"false"`
+
+	// Xendit. Without a secret key, payments are simulated (development only).
+	XenditSecretKey     string `env:"XENDIT_SECRET_KEY"`
+	XenditCallbackToken string `env:"XENDIT_CALLBACK_TOKEN"`
+	XenditBaseURL       string `env:"XENDIT_BASE_URL" envDefault:"https://api.xendit.co"`
+	// Where Xendit sends the buyer after paying: WebURL + /orders/<id>.
+	WebURL                string        `env:"WEB_URL" envDefault:"http://localhost:3001"`
+	InvoiceDuration       time.Duration `env:"INVOICE_DURATION" envDefault:"24h"`
+	PaymentReconcileEvery time.Duration `env:"PAYMENT_RECONCILE_EVERY" envDefault:"1m"`
 }
+
+// PaymentsEnabled reports whether real payments through Xendit are configured.
+func (c Config) PaymentsEnabled() bool { return c.XenditSecretKey != "" }
 
 // Load reads .env (if present) and then the process environment.
 func Load() (Config, error) {
@@ -46,6 +58,12 @@ func Load() (Config, error) {
 	}
 	if len(cfg.JWTSecret) < 32 {
 		return cfg, errors.New("JWT_SECRET must be at least 32 characters")
+	}
+	if cfg.XenditSecretKey != "" && cfg.XenditCallbackToken == "" {
+		return cfg, errors.New("XENDIT_CALLBACK_TOKEN is required with XENDIT_SECRET_KEY, or webhooks cannot be verified")
+	}
+	if cfg.XenditSecretKey == "" && cfg.AppEnv == "production" {
+		return cfg, errors.New("XENDIT_SECRET_KEY is required in production")
 	}
 	return cfg, nil
 }

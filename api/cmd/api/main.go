@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"escrow-marketplace/api/internal/config"
+	"escrow-marketplace/api/internal/payment"
 	"escrow-marketplace/api/internal/server"
 )
 
@@ -42,9 +43,21 @@ func run() error {
 		return err
 	}
 
+	var opts []server.Option
+	if cfg.PaymentsEnabled() {
+		xendit := payment.NewXendit(cfg.XenditSecretKey, cfg.XenditBaseURL)
+		opts = append(opts, server.WithPaymentProvider(xendit))
+		// Catches payments whose webhook never arrived (or cannot arrive, as in local development).
+		payments := payment.NewService(pool, xendit, cfg.WebURL, cfg.InvoiceDuration)
+		go payments.RunReconciler(ctx, cfg.PaymentReconcileEvery)
+		slog.Info("payments enabled", "provider", "xendit")
+	} else {
+		slog.Warn("XENDIT_SECRET_KEY not set: payments are simulated (development only)")
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           server.NewRouter(cfg, pool),
+		Handler:           server.NewRouter(cfg, pool, opts...),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

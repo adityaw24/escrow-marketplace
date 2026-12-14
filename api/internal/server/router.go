@@ -17,9 +17,27 @@ import (
 	"escrow-marketplace/api/internal/listing"
 	"escrow-marketplace/api/internal/middleware"
 	"escrow-marketplace/api/internal/order"
+	"escrow-marketplace/api/internal/payment"
 )
 
-func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
+type options struct {
+	payments payment.Provider
+}
+
+type Option func(*options)
+
+// WithPaymentProvider takes real payments through p. Without it, payments
+// are simulated in development and unavailable elsewhere.
+func WithPaymentProvider(p payment.Provider) Option {
+	return func(o *options) { o.payments = p }
+}
+
+func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engine {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+
 	if cfg.AppEnv == "production" {
 		gin.SetMode(gin.ReleaseMode)
 	}
@@ -57,7 +75,8 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
 	tokens := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
 	authHandler := auth.NewHandler(auth.NewService(queries, tokens), tokens, cfg.CookieSecure)
 	listingHandler := listing.NewHandler(listing.NewService(queries))
-	orderHandler := order.NewHandler(order.NewService(pool), cfg.AppEnv == "development")
+	simulatePayments := cfg.AppEnv == "development" && o.payments == nil
+	orderHandler := order.NewHandler(order.NewService(pool), simulatePayments)
 
 	r.GET("/healthz", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
@@ -102,6 +121,17 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
 		protected.GET("/orders/:id", orderHandler.Get)
 		protected.POST("/orders/:id/actions", orderHandler.Act)
 		protected.POST("/orders", auth.RequireRole("buyer"), orderHandler.Create)
+
+		if o.payments != nil {
+			paymentHandler := payment.NewHandler(
+				payment.NewService(pool, o.payments, cfg.WebURL, cfg.InvoiceDuration), cfg.XenditCallbackToken)
+			protected.GET("/orders/:id/payment", paymentHandler.Get)
+			protected.POST("/orders/:id/payment", paymentHandler.Checkout)
+
+			// Webhooks come from Xendit's servers: no session and no per-IP limit,
+			// but the callback token is checked and the body size is capped.
+			r.POST("/api/webhooks/xendit/invoice", middleware.MaxBodySize(maxBody), paymentHandler.XenditWebhook)
+		}
 
 		seller := protected.Group("", auth.RequireRole("seller"))
 		seller.GET("/me/listings", listingHandler.Mine)

@@ -9,6 +9,8 @@ import { StatusBadge } from "@/components/status-badge";
 import { ApiError, ordersApi, type OrderAction, type OrderDetail } from "@/lib/api";
 import { EVENT_LABEL, ORDER_ACTION, formatDateTime, formatRupiah } from "@/lib/format";
 
+import { PaymentPanel } from "./payment-panel";
+
 export function OrderView({ id }: { id: string }) {
   const router = useRouter();
   const [detail, setDetail] = useState<OrderDetail | null>(null);
@@ -106,6 +108,7 @@ export function OrderView({ id }: { id: string }) {
         <p className="mb-1 text-2xl font-semibold">{formatRupiah(order.amount)}</p>
         <p className="mb-5 text-sm opacity-70">Delivery within {order.delivery_days} days</p>
 
+        <PaymentPanel order={order} onSettled={load} />
         <FormError message={actionError} />
 
         {actions.length === 0 ? (
