@@ -52,6 +52,32 @@ type OrderEvent struct {
 	CreatedAt  time.Time  `json:"created_at"`
 }
 
+type Payment struct {
+	ID            uuid.UUID  `json:"id"`
+	OrderID       uuid.UUID  `json:"order_id"`
+	Provider      string     `json:"provider"`
+	ProviderRef   *string    `json:"provider_ref"`
+	Amount        int64      `json:"amount"`
+	Status        string     `json:"status"`
+	CheckoutUrl   *string    `json:"checkout_url"`
+	PaymentMethod *string    `json:"payment_method"`
+	FailureReason *string    `json:"failure_reason"`
+	ExpiresAt     *time.Time `json:"expires_at"`
+	PaidAt        *time.Time `json:"paid_at"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+}
+
+type PaymentEvent struct {
+	ID          int64     `json:"id"`
+	Provider    string    `json:"provider"`
+	ProviderRef string    `json:"provider_ref"`
+	Status      string    `json:"status"`
+	Source      string    `json:"source"`
+	Payload     []byte    `json:"payload"`
+	ReceivedAt  time.Time `json:"received_at"`
+}
+
 type User struct {
 	ID           uuid.UUID `json:"id"`
 	Email        string    `json:"email"`
