@@ -28,6 +28,8 @@ var (
 	pool   *pgxpool.Pool
 	// mailbox receives the email the package router sends.
 	mailbox = &fakeMailer{}
+	// phoneBox receives the WhatsApp codes the package router sends.
+	phoneBox = &fakeWhatsApp{}
 )
 
 // fresh empties every table so each test starts from a known state.
@@ -59,7 +61,7 @@ func TestMain(m *testing.M) {
 		JWTSecret:   "integration-test-secret-at-least-32-chars",
 		JWTTTL:      time.Hour,
 		CORSOrigins: []string{"http://localhost:3001"},
-	}, pool, server.WithMailer(mailbox))
+	}, pool, server.WithMailer(mailbox), server.WithWhatsApp(phoneBox))
 	code := m.Run()
 	pool.Close()
 	os.Exit(code)

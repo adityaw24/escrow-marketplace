@@ -143,6 +143,15 @@ type PayoutEvent struct {
 	ReceivedAt time.Time `json:"received_at"`
 }
 
+type PhoneVerificationCode struct {
+	UserID    uuid.UUID `json:"user_id"`
+	Phone     string    `json:"phone"`
+	CodeHash  []byte    `json:"code_hash"`
+	Attempts  int32     `json:"attempts"`
+	ExpiresAt time.Time `json:"expires_at"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type User struct {
 	ID              uuid.UUID  `json:"id"`
 	Email           string     `json:"email"`
@@ -152,4 +161,6 @@ type User struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 	EmailVerifiedAt *time.Time `json:"email_verified_at"`
+	Phone           *string    `json:"phone"`
+	PhoneVerifiedAt *time.Time `json:"phone_verified_at"`
 }

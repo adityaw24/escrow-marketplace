@@ -3,7 +3,21 @@ export type User = {
   email: string;
   name: string;
   role: "buyer" | "seller" | "admin";
+  /** WhatsApp number in E.164 form, if given. */
+  phone: string | null;
+  email_verified: boolean;
+  phone_verified: boolean;
   created_at: string;
+};
+
+export type VerifyVia = "email" | "whatsapp";
+
+/** Sent with 403 account_not_verified, once the password was right. */
+export type UnverifiedDetails = {
+  email: string;
+  /** The masked WhatsApp number, if the account has one. */
+  whatsapp: string | null;
+  whatsapp_enabled: boolean;
 };
 
 export type Category = "design" | "development" | "writing" | "marketing" | "video" | "other";
@@ -34,6 +48,8 @@ export class ApiError extends Error {
     message: string,
     /** Per-field messages when code is "validation_failed". */
     public fields: Record<string, string> = {},
+    /** Extra data some errors carry, such as account_not_verified. */
+    public details: Record<string, unknown> | null = null,
   ) {
     super(message);
   }
@@ -61,14 +77,23 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       body?.error?.code ?? "unknown_error",
       body?.error?.message ?? `Request failed (${res.status})`,
       body?.error?.fields ?? {},
+      body?.error?.details ?? null,
     );
   }
   return body as T;
 }
 
 export const authApi = {
-  register: (input: { email: string; name: string; password: string; role: "buyer" | "seller" }) =>
-    apiFetch<{ user: User }>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
+  register: (input: {
+    email: string;
+    name: string;
+    password: string;
+    role: "buyer" | "seller";
+    phone?: string;
+    verify_via?: VerifyVia;
+  }) =>
+    apiFetch<{ user: User; verify_via: VerifyVia }>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
+  verificationMethods: () => apiFetch<{ email: boolean; whatsapp: boolean }>("/auth/verification-methods"),
   login: (input: { email: string; password: string }) =>
     apiFetch<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify(input) }),
   logout: () => apiFetch<void>("/auth/logout", { method: "POST" }),
@@ -78,6 +103,12 @@ export const authApi = {
   /** Always accepted, so it reveals nothing about which addresses have accounts. */
   resendVerification: (email: string) =>
     apiFetch<{ message: string }>("/auth/resend-verification", { method: "POST", body: JSON.stringify({ email }) }),
+  /** Always accepted when WhatsApp is on; sends only to an unverified account's number. */
+  sendWhatsAppCode: (email: string) =>
+    apiFetch<{ message: string }>("/auth/whatsapp/send-code", { method: "POST", body: JSON.stringify({ email }) }),
+  /** Checks the six-digit WhatsApp code and logs the user in. */
+  verifyWhatsApp: (email: string, code: string) =>
+    apiFetch<{ user: User }>("/auth/whatsapp/verify", { method: "POST", body: JSON.stringify({ email, code }) }),
   me: () => apiFetch<{ user: User }>("/me"),
 };
 

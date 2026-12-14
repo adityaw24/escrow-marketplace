@@ -59,3 +59,9 @@ const dateTime = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeSty
 export function formatDateTime(iso: string): string {
   return dateTime.format(new Date(iso));
 }
+
+/** "+6281234567890" as "+62 812-3456-7890"; other numbers stay as they are. */
+export function formatPhone(e164: string): string {
+  const m = /^\+62(\d{3})(\d{3,4})(\d{3,4})$/.exec(e164);
+  return m ? `+62 ${m[1]}-${m[2]}-${m[3]}` : e164;
+}

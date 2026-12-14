@@ -81,9 +81,23 @@ func fieldMessage(fe validator.FieldError) string {
 			return fmt.Sprintf("must be at most %s characters", fe.Param())
 		}
 		return "must be at most " + fe.Param()
+	case "len":
+		return fmt.Sprintf("must be exactly %s characters", fe.Param())
+	case "numeric":
+		return "must contain only digits"
 	case "oneof":
 		return "must be one of: " + strings.ReplaceAll(fe.Param(), " ", ", ")
 	default:
 		return "is invalid"
 	}
+}
+
+// FieldError writes a validation failure for one field, in the same shape
+// as BindError, for checks the binding tags cannot express.
+func FieldError(c *gin.Context, field, message string) {
+	c.AbortWithStatusJSON(http.StatusBadRequest, validationBody{Error: validationDetail{
+		Code:    "validation_failed",
+		Message: "some fields are invalid",
+		Fields:  map[string]string{field: message},
+	}})
 }

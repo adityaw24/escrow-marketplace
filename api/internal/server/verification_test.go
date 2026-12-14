@@ -76,7 +76,7 @@ func TestEmailVerificationFlow(t *testing.T) {
 	// one still looks like any failed login.
 	code, body := anon.do("POST", "/api/v1/auth/login", map[string]any{"email": email, "password": "password123"})
 	expect(t, "login before verifying", code, http.StatusForbidden, body)
-	if errCode := body["error"].(map[string]any)["code"]; errCode != "email_not_verified" {
+	if errCode := body["error"].(map[string]any)["code"]; errCode != "account_not_verified" {
 		t.Fatalf("error code %v", errCode)
 	}
 	code, body = anon.do("POST", "/api/v1/auth/login", map[string]any{"email": email, "password": "wrong-password"})

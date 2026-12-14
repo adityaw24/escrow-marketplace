@@ -28,3 +28,18 @@ func BadRequest(c *gin.Context, message string) {
 func Internal(c *gin.Context) {
 	Error(c, http.StatusInternalServerError, "internal_error", "something went wrong")
 }
+
+type detailedBody struct {
+	Error detailedError `json:"error"`
+}
+
+type detailedError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Details any    `json:"details"`
+}
+
+// ErrorWithDetails is Error with a "details" object the client can act on.
+func ErrorWithDetails(c *gin.Context, status int, code, message string, details any) {
+	c.AbortWithStatusJSON(status, detailedBody{Error: detailedError{Code: code, Message: message, Details: details}})
+}

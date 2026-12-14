@@ -40,7 +40,7 @@ A service marketplace where a buyer's payment is held in escrow and released to 
 ## Status
 
 - [x] Auth: register, login, logout, current user (argon2id password hashing, JWT in an httpOnly cookie)
-- [x] Email verification: new accounts confirm their address through a one-time link (Gmail SMTP) before they can log in
+- [x] Account verification: new accounts confirm their email (one-time link over Gmail SMTP) or their optional WhatsApp number (six-digit code over the WhatsApp Cloud API) before they can log in
 - [x] Service listings: sellers create, edit, pause and archive services; buyers browse and search
 - [x] Orders and the order state machine
 - [x] Payments with Xendit: hosted invoice page, verified and idempotent webhooks, status checks for missed webhooks
@@ -71,7 +71,7 @@ make web                           # Next.js on :3001
 
 Open **http://localhost:3001**. The browser calls the API on http://localhost:8080 (`NEXT_PUBLIC_API_URL`).
 
-New accounts must confirm their email before logging in. Locally, without `SMTP_HOST`, the API writes the email to its log instead of sending it: open the `/verify-email?token=…` link from the `email not sent` log line. To send real email, set the `SMTP_*` variables in `api/.env` (see [Email verification](#email-verification)).
+New accounts must confirm their email or WhatsApp number before logging in. Locally, without `SMTP_HOST` or `WHATSAPP_ACCESS_TOKEN`, the API writes the message to its log instead of sending it: open the `/verify-email?token=…` link from the `email not sent` line, or type the code from the `whatsapp code not sent` line. To send for real, see [Account verification](#account-verification).
 
 ## API
 
@@ -79,9 +79,12 @@ New accounts must confirm their email before logging in. Locally, without `SMTP_
 | ------ | ----------------------- | ---- | ------------------------------- |
 | GET    | `/healthz`              | no   | API and database health         |
 | POST   | `/api/v1/auth/register` | no   | Create a buyer or seller        |
-| POST   | `/api/v1/auth/login`    | no   | Sets the `access_token` cookie; `403 email_not_verified` until the email is confirmed |
+| POST   | `/api/v1/auth/login`    | no   | Sets the `access_token` cookie; `403 account_not_verified` (with the ways to verify) until the email or number is confirmed |
 | POST   | `/api/v1/auth/verify-email` | no | Confirms the email with the link's `token`, then logs in like `login` |
 | POST   | `/api/v1/auth/resend-verification` | no | Emails a new link; always `202`, so it reveals nothing about accounts |
+| GET    | `/api/v1/auth/verification-methods` | no | Whether WhatsApp verification is available |
+| POST   | `/api/v1/auth/whatsapp/send-code` | no | Sends a new WhatsApp code to an unverified account's number; always `202` |
+| POST   | `/api/v1/auth/whatsapp/verify` | no | Checks the six-digit code, then logs in like `login` |
 | POST   | `/api/v1/auth/logout`   | no   | Clears the cookie               |
 | GET    | `/api/v1/me`            | yes  | Current user                    |
 | GET    | `/api/v1/listings`      | no   | Search active listings: `q`, `category`, `page`, `page_size` |
@@ -154,7 +157,8 @@ Middleware in `api/internal/middleware` runs on every API request.
 | Policy | Default | Why |
 | ------ | ------- | --- |
 | Rate limit on `/api/v1/*`, per client IP | 20 requests/s, burst 40 | Protects the API from floods |
-| Rate limit on login, register and resending verification, per client IP | 5 per minute | Slows down password guessing and email flooding |
+| Rate limit on login and register, per client IP | 5 per minute | Slows down password guessing |
+| Rate limit on resending links and codes and checking codes, per client IP | 10 per minute | Caps the messages a client can trigger and code guessing |
 | Request body limit | 1 MiB | Rejects oversized bodies, chunked ones included |
 | `X-Request-ID` | Kept if well-formed, otherwise generated | Returned to the client and written to every log line |
 | Security headers | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`; HSTS when `HSTS=true` | Safer defaults |
@@ -213,6 +217,7 @@ fly ssh console -C "/app/api promote-admin you@yourdomain.com"   # after registe
 | `XENDIT_PAYOUT_SECRET_KEY` | secret: a separate key with the money-out permission. Without it, withdrawals are unavailable |
 | `SMTP_HOST`, `SMTP_PORT` | in `fly.toml`: `smtp.gmail.com`, `587` |
 | `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | secrets: the Gmail address, its app password, and the sender shown to users |
+| `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | optional secrets: turn on WhatsApp verification (plus `WHATSAPP_TEMPLATE`, `WHATSAPP_TEMPLATE_LANG`) |
 | `PLATFORM_FEE_BPS`, `MIN_PAYOUT` | platform fee in basis points (default `500` = 5%), smallest withdrawal (default `10000`) |
 | `ORDER_PAYMENT_WINDOW`, `AUTO_ACCEPT_AFTER` | order deadlines (default `25h` and `72h`) |
 
@@ -264,15 +269,33 @@ order: pending_payment ──pay──▶ paid  ◀── webhook (x-callback-to
 
 Locally, Xendit cannot reach `localhost`. The return page confirms a payment as soon as you come back from Xendit, and the status check picks up the rest within about a minute. To receive webhooks locally, expose the API with a tunnel (for example `cloudflared tunnel --url http://localhost:8080`) and use that URL in the dashboard.
 
-## Email verification
+## Account verification
 
-Registration creates the account and emails a link to `WEB_URL/verify-email?token=…`. Until it is opened, login answers `403 email_not_verified` (only after a correct password, so strangers learn nothing), and the web app offers to resend the link.
+Registration asks for an optional WhatsApp number. With a number, and WhatsApp configured, the user chooses to verify **by email** (a link) or **by WhatsApp** (a six-digit code); without one, email it is. Until either is confirmed, login answers `403 account_not_verified` (only after a correct password, so strangers learn nothing) with the email and the masked number, and the web app offers to resend the link or send a code.
+
+### By email
 
 - The token is 32 random bytes. Only its SHA-256 hash is stored (`email_verification_tokens`), so a database leak does not expose working links.
 - A link works once and expires after `EMAIL_VERIFICATION_TTL` (default `24h`). Sending a new link replaces the old ones.
 - Opening the link shows a **Confirm my email** button rather than confirming on load, so mail scanners that open links cannot use up the token. Confirming logs the user in.
 - `resend-verification` always answers `202`. It sends nothing for unknown or already verified addresses, or within a minute of the last link.
 - Accounts that existed before this feature were marked verified by the migration.
+
+### By WhatsApp
+
+- Numbers are stored in E.164 form. Indonesian forms are accepted: `0812…`, `812…`, `62812…` and `+62 812-…` all become `+62812…`.
+- The code is six random digits, valid for `WHATSAPP_CODE_TTL` (default `10m`), stored only as a hash. One code allows five tries; after that, or once it expires, a new code is needed (at most one a minute).
+- Only a **verified** number is unique, so typing someone else's number into an account that never verifies blocks nobody.
+- Codes go out through Meta's WhatsApp Cloud API as an approved **authentication template** (Meta only lets businesses start a chat with a template).
+
+### Set up WhatsApp (Meta Cloud API)
+
+1. At https://developers.facebook.com create an app of type **Business** and add the **WhatsApp** product. Meta gives you a test number, which can send to up to five numbers you add as recipients.
+2. In **WhatsApp Manager → Message templates**, create a template in the **Authentication** category with a **Copy code** button (for example named `verification_code`, language English). Wait for it to be approved.
+3. Create a **system user** in Business Settings, give it the app with `whatsapp_business_messaging`, and generate a permanent token. The temporary token on the API Setup page expires in 24 hours.
+4. Set `WHATSAPP_ACCESS_TOKEN` (secret), `WHATSAPP_PHONE_NUMBER_ID` (from API Setup, not the number itself), `WHATSAPP_TEMPLATE` and `WHATSAPP_TEMPLATE_LANG` (for example `en_US`).
+
+WhatsApp is optional: without `WHATSAPP_ACCESS_TOKEN`, production offers email only.
 
 ### Set up Gmail SMTP
 
@@ -369,6 +392,7 @@ api/
   internal/middleware/ rate limits, body limit, request IDs, security headers
   internal/httpx/     JSON error helpers
   internal/mail/      email over SMTP (Gmail), or to the log in development
+  internal/whatsapp/  WhatsApp codes over Meta's Cloud API, phone number normalizing
   migrations/         goose SQL migrations
   queries/            SQL used by sqlc
 web/
@@ -394,4 +418,4 @@ make admin email=you@example.com   # make a registered user an admin
 - Sessions are JWTs in an `httpOnly`, `SameSite=Lax` cookie, so page scripts cannot read them. Set `COOKIE_SECURE=true` in production (HTTPS).
 - Public registration can only create `buyer` or `seller` accounts, never `admin`.
 - Failed logins take about the same time whether or not the email exists, so attackers cannot use timing to find registered emails.
-- Email verification links are single-use, expire, and are stored only as SHA-256 hashes.
+- Email verification links are single-use, expire, and are stored only as SHA-256 hashes. WhatsApp codes expire in minutes, allow five tries, and are stored only as hashes.

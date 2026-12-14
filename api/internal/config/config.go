@@ -37,7 +37,11 @@ type Config struct {
 	APIBurst          int     `env:"API_BURST" envDefault:"40"`
 	AuthRatePerMinute float64 `env:"AUTH_RATE_PER_MINUTE" envDefault:"5"`
 	AuthBurst         int     `env:"AUTH_BURST" envDefault:"5"`
-	MaxBodyBytes      int64   `env:"MAX_BODY_BYTES" envDefault:"1048576"`
+	// Resending links and codes and checking codes, separate from login so
+	// verifying does not use up the login allowance.
+	VerifyRatePerMinute float64 `env:"VERIFY_RATE_PER_MINUTE" envDefault:"10"`
+	VerifyBurst         int     `env:"VERIFY_BURST" envDefault:"10"`
+	MaxBodyBytes        int64   `env:"MAX_BODY_BYTES" envDefault:"1048576"`
 	// Send Strict-Transport-Security. Enable only when served over HTTPS.
 	HSTS bool `env:"HSTS" envDefault:"false"`
 
@@ -80,6 +84,17 @@ type Config struct {
 	// How long an email verification link works.
 	EmailVerificationTTL time.Duration `env:"EMAIL_VERIFICATION_TTL" envDefault:"24h"`
 
+	// WhatsApp verification codes through Meta's WhatsApp Cloud API. Optional:
+	// without WHATSAPP_ACCESS_TOKEN, accounts verify by email only (in
+	// development, codes are written to the log instead).
+	WhatsAppAPIURL        string `env:"WHATSAPP_API_URL" envDefault:"https://graph.facebook.com/v23.0"`
+	WhatsAppAccessToken   string `env:"WHATSAPP_ACCESS_TOKEN"`
+	WhatsAppPhoneNumberID string `env:"WHATSAPP_PHONE_NUMBER_ID"`
+	// An approved template in the Authentication category, with a copy-code button.
+	WhatsAppTemplate     string        `env:"WHATSAPP_TEMPLATE" envDefault:"verification_code"`
+	WhatsAppTemplateLang string        `env:"WHATSAPP_TEMPLATE_LANG" envDefault:"en_US"`
+	WhatsAppCodeTTL      time.Duration `env:"WHATSAPP_CODE_TTL" envDefault:"10m"`
+
 	// Chat messages a user may send per minute (with a burst of ChatBurst). 0 turns the limit off.
 	ChatMessagesPerMinute float64 `env:"CHAT_MESSAGES_PER_MINUTE" envDefault:"30"`
 	ChatBurst             int     `env:"CHAT_BURST" envDefault:"10"`
@@ -102,6 +117,9 @@ func (c Config) PayoutsEnabled() bool { return c.XenditPayoutSecretKey != "" }
 
 // MailEnabled reports whether email is sent through SMTP.
 func (c Config) MailEnabled() bool { return c.SMTPHost != "" }
+
+// WhatsAppEnabled reports whether verification codes are sent over WhatsApp.
+func (c Config) WhatsAppEnabled() bool { return c.WhatsAppAccessToken != "" }
 
 // Load reads .env (if present) and then the process environment.
 func Load() (Config, error) {
@@ -143,6 +161,12 @@ func Load() (Config, error) {
 	}
 	if cfg.EmailVerificationTTL < time.Minute {
 		return cfg, errors.New("EMAIL_VERIFICATION_TTL must be at least 1m")
+	}
+	if cfg.WhatsAppAccessToken != "" && (cfg.WhatsAppPhoneNumberID == "" || cfg.WhatsAppTemplate == "") {
+		return cfg, errors.New("WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_TEMPLATE are required with WHATSAPP_ACCESS_TOKEN")
+	}
+	if cfg.WhatsAppCodeTTL < time.Minute || cfg.WhatsAppCodeTTL > time.Hour {
+		return cfg, errors.New("WHATSAPP_CODE_TTL must be between 1m and 1h")
 	}
 	if cfg.SMTPHost == "" && cfg.AppEnv == "production" {
 		return cfg, errors.New("SMTP_HOST is required in production, or new users cannot verify their email")

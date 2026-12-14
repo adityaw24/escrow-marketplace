@@ -1,6 +1,6 @@
 -- name: CreateUser :one
-INSERT INTO users (email, name, password_hash, role)
-VALUES ($1, $2, $3, $4)
+INSERT INTO users (email, name, password_hash, role, phone)
+VALUES ($1, $2, $3, $4, $5)
 RETURNING *;
 
 -- name: GetUserByEmail :one
@@ -35,3 +35,30 @@ SET email_verified_at = coalesce(users.email_verified_at, now()), updated_at = n
 FROM consumed
 WHERE users.id = consumed.user_id
 RETURNING users.*;
+
+-- name: UpsertPhoneVerificationCode :exec
+INSERT INTO phone_verification_codes (user_id, phone, code_hash, expires_at)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id) DO UPDATE
+SET phone = EXCLUDED.phone, code_hash = EXCLUDED.code_hash, attempts = 0,
+    expires_at = EXCLUDED.expires_at, created_at = now();
+
+-- name: LastPhoneCodeSentAt :one
+SELECT created_at FROM phone_verification_codes WHERE user_id = $1;
+
+-- ClaimPhoneCodeAttempt counts one guess against the user's live code and
+-- returns it for comparing, or no row once it expired or ran out of tries.
+-- name: ClaimPhoneCodeAttempt :one
+UPDATE phone_verification_codes
+SET attempts = attempts + 1
+WHERE user_id = $1 AND expires_at > now() AND attempts < sqlc.arg(max_attempts)::int
+RETURNING phone, code_hash, attempts;
+
+-- name: DeletePhoneVerificationCode :exec
+DELETE FROM phone_verification_codes WHERE user_id = $1;
+
+-- name: MarkPhoneVerified :one
+UPDATE users
+SET phone_verified_at = now(), updated_at = now()
+WHERE id = $1 AND phone = $2
+RETURNING *;

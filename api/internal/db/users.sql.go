@@ -12,6 +12,33 @@ import (
 	"github.com/google/uuid"
 )
 
+const claimPhoneCodeAttempt = `-- name: ClaimPhoneCodeAttempt :one
+UPDATE phone_verification_codes
+SET attempts = attempts + 1
+WHERE user_id = $1 AND expires_at > now() AND attempts < $2::int
+RETURNING phone, code_hash, attempts
+`
+
+type ClaimPhoneCodeAttemptParams struct {
+	UserID      uuid.UUID `json:"user_id"`
+	MaxAttempts int32     `json:"max_attempts"`
+}
+
+type ClaimPhoneCodeAttemptRow struct {
+	Phone    string `json:"phone"`
+	CodeHash []byte `json:"code_hash"`
+	Attempts int32  `json:"attempts"`
+}
+
+// ClaimPhoneCodeAttempt counts one guess against the user's live code and
+// returns it for comparing, or no row once it expired or ran out of tries.
+func (q *Queries) ClaimPhoneCodeAttempt(ctx context.Context, arg ClaimPhoneCodeAttemptParams) (ClaimPhoneCodeAttemptRow, error) {
+	row := q.db.QueryRow(ctx, claimPhoneCodeAttempt, arg.UserID, arg.MaxAttempts)
+	var i ClaimPhoneCodeAttemptRow
+	err := row.Scan(&i.Phone, &i.CodeHash, &i.Attempts)
+	return i, err
+}
+
 const consumeEmailVerificationToken = `-- name: ConsumeEmailVerificationToken :one
 WITH consumed AS (
     DELETE FROM email_verification_tokens
@@ -22,7 +49,7 @@ UPDATE users
 SET email_verified_at = coalesce(users.email_verified_at, now()), updated_at = now()
 FROM consumed
 WHERE users.id = consumed.user_id
-RETURNING users.id, users.email, users.name, users.password_hash, users.role, users.created_at, users.updated_at, users.email_verified_at
+RETURNING users.id, users.email, users.name, users.password_hash, users.role, users.created_at, users.updated_at, users.email_verified_at, users.phone, users.phone_verified_at
 `
 
 // ConsumeEmailVerificationToken deletes an unexpired token, so it works
@@ -39,6 +66,8 @@ func (q *Queries) ConsumeEmailVerificationToken(ctx context.Context, tokenHash [
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.EmailVerifiedAt,
+		&i.Phone,
+		&i.PhoneVerifiedAt,
 	)
 	return i, err
 }
@@ -60,16 +89,17 @@ func (q *Queries) CreateEmailVerificationToken(ctx context.Context, arg CreateEm
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (email, name, password_hash, role)
-VALUES ($1, $2, $3, $4)
-RETURNING id, email, name, password_hash, role, created_at, updated_at, email_verified_at
+INSERT INTO users (email, name, password_hash, role, phone)
+VALUES ($1, $2, $3, $4, $5)
+RETURNING id, email, name, password_hash, role, created_at, updated_at, email_verified_at, phone, phone_verified_at
 `
 
 type CreateUserParams struct {
-	Email        string `json:"email"`
-	Name         string `json:"name"`
-	PasswordHash string `json:"password_hash"`
-	Role         string `json:"role"`
+	Email        string  `json:"email"`
+	Name         string  `json:"name"`
+	PasswordHash string  `json:"password_hash"`
+	Role         string  `json:"role"`
+	Phone        *string `json:"phone"`
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
@@ -78,6 +108,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.Name,
 		arg.PasswordHash,
 		arg.Role,
+		arg.Phone,
 	)
 	var i User
 	err := row.Scan(
@@ -89,6 +120,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.EmailVerifiedAt,
+		&i.Phone,
+		&i.PhoneVerifiedAt,
 	)
 	return i, err
 }
@@ -102,8 +135,17 @@ func (q *Queries) DeleteEmailVerificationTokens(ctx context.Context, userID uuid
 	return err
 }
 
+const deletePhoneVerificationCode = `-- name: DeletePhoneVerificationCode :exec
+DELETE FROM phone_verification_codes WHERE user_id = $1
+`
+
+func (q *Queries) DeletePhoneVerificationCode(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePhoneVerificationCode, userID)
+	return err
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, name, password_hash, role, created_at, updated_at, email_verified_at FROM users WHERE email = $1
+SELECT id, email, name, password_hash, role, created_at, updated_at, email_verified_at, phone, phone_verified_at FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -118,12 +160,14 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.EmailVerifiedAt,
+		&i.Phone,
+		&i.PhoneVerifiedAt,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, name, password_hash, role, created_at, updated_at, email_verified_at FROM users WHERE id = $1
+SELECT id, email, name, password_hash, role, created_at, updated_at, email_verified_at, phone, phone_verified_at FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -138,6 +182,8 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.EmailVerifiedAt,
+		&i.Phone,
+		&i.PhoneVerifiedAt,
 	)
 	return i, err
 }
@@ -154,4 +200,70 @@ func (q *Queries) LastEmailVerificationSentAt(ctx context.Context, userID uuid.U
 	var created_at time.Time
 	err := row.Scan(&created_at)
 	return created_at, err
+}
+
+const lastPhoneCodeSentAt = `-- name: LastPhoneCodeSentAt :one
+SELECT created_at FROM phone_verification_codes WHERE user_id = $1
+`
+
+func (q *Queries) LastPhoneCodeSentAt(ctx context.Context, userID uuid.UUID) (time.Time, error) {
+	row := q.db.QueryRow(ctx, lastPhoneCodeSentAt, userID)
+	var created_at time.Time
+	err := row.Scan(&created_at)
+	return created_at, err
+}
+
+const markPhoneVerified = `-- name: MarkPhoneVerified :one
+UPDATE users
+SET phone_verified_at = now(), updated_at = now()
+WHERE id = $1 AND phone = $2
+RETURNING id, email, name, password_hash, role, created_at, updated_at, email_verified_at, phone, phone_verified_at
+`
+
+type MarkPhoneVerifiedParams struct {
+	ID    uuid.UUID `json:"id"`
+	Phone *string   `json:"phone"`
+}
+
+func (q *Queries) MarkPhoneVerified(ctx context.Context, arg MarkPhoneVerifiedParams) (User, error) {
+	row := q.db.QueryRow(ctx, markPhoneVerified, arg.ID, arg.Phone)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.PasswordHash,
+		&i.Role,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.EmailVerifiedAt,
+		&i.Phone,
+		&i.PhoneVerifiedAt,
+	)
+	return i, err
+}
+
+const upsertPhoneVerificationCode = `-- name: UpsertPhoneVerificationCode :exec
+INSERT INTO phone_verification_codes (user_id, phone, code_hash, expires_at)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (user_id) DO UPDATE
+SET phone = EXCLUDED.phone, code_hash = EXCLUDED.code_hash, attempts = 0,
+    expires_at = EXCLUDED.expires_at, created_at = now()
+`
+
+type UpsertPhoneVerificationCodeParams struct {
+	UserID    uuid.UUID `json:"user_id"`
+	Phone     string    `json:"phone"`
+	CodeHash  []byte    `json:"code_hash"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+func (q *Queries) UpsertPhoneVerificationCode(ctx context.Context, arg UpsertPhoneVerificationCodeParams) error {
+	_, err := q.db.Exec(ctx, upsertPhoneVerificationCode,
+		arg.UserID,
+		arg.Phone,
+		arg.CodeHash,
+		arg.ExpiresAt,
+	)
+	return err
 }

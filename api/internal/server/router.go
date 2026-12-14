@@ -22,6 +22,7 @@ import (
 	"escrow-marketplace/api/internal/order"
 	"escrow-marketplace/api/internal/payment"
 	"escrow-marketplace/api/internal/payout"
+	"escrow-marketplace/api/internal/whatsapp"
 )
 
 type options struct {
@@ -29,6 +30,7 @@ type options struct {
 	payouts  payout.Provider
 	chatHub  *chat.Hub
 	mailer   mail.Sender
+	whatsapp whatsapp.Sender
 }
 
 type Option func(*options)
@@ -55,6 +57,12 @@ func WithPayoutProvider(p payout.Provider) Option {
 // it, emails are written to the log.
 func WithMailer(m mail.Sender) Option {
 	return func(o *options) { o.mailer = m }
+}
+
+// WithWhatsApp sends verification codes through w. Without it, WhatsApp
+// verification writes codes to the log in development and is off elsewhere.
+func WithWhatsApp(w whatsapp.Sender) Option {
+	return func(o *options) { o.whatsapp = w }
 }
 
 func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engine {
@@ -98,8 +106,13 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 
 	queries := db.New(pool)
 	tokens := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
+	whatsAppSender := o.whatsapp
+	if whatsAppSender == nil && cfg.AppEnv == "development" {
+		whatsAppSender = whatsapp.LogSender{}
+	}
 	authService := auth.NewService(queries, tokens, auth.Verification{
 		Mailer: o.mailer, WebURL: cfg.WebURL, TTL: cfg.EmailVerificationTTL,
+		WhatsApp: whatsAppSender, CodeTTL: cfg.WhatsAppCodeTTL,
 	})
 	authHandler := auth.NewHandler(authService, tokens,
 		auth.CookieOptions{Secure: cfg.CookieSecure, CrossSite: cfg.CookieCrossSite})
@@ -122,12 +135,15 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
-	var apiLimit, authLimit *middleware.KeyedLimiter
+	var apiLimit, authLimit, verifyLimit *middleware.KeyedLimiter
 	if cfg.APIRatePerSecond > 0 {
 		apiLimit = middleware.NewKeyedLimiter(cfg.APIRatePerSecond, cfg.APIBurst)
 	}
 	if cfg.AuthRatePerMinute > 0 {
 		authLimit = middleware.NewKeyedLimiter(cfg.AuthRatePerMinute/60, cfg.AuthBurst)
+	}
+	if cfg.VerifyRatePerMinute > 0 {
+		verifyLimit = middleware.NewKeyedLimiter(cfg.VerifyRatePerMinute/60, cfg.VerifyBurst)
 	}
 	maxBody := cfg.MaxBodyBytes
 	if maxBody <= 0 {
@@ -139,15 +155,21 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 		middleware.MaxBodySize(maxBody),
 	)
 	{
-		// A stricter limit on login and registration slows down password
-		// guessing, and on resending limits the email the API can be made to send.
+		// A stricter limit on login and registration slows down password guessing.
 		a := v1.Group("/auth")
 		guarded := middleware.RateLimit(authLimit, "too many login or registration attempts, try again later")
 		a.POST("/register", guarded, authHandler.Register)
 		a.POST("/login", guarded, authHandler.Login)
-		a.POST("/resend-verification", guarded, authHandler.ResendVerification)
+		// A separate limit on verifying caps the email and WhatsApp messages
+		// one client can trigger, and code guesses on top of the
+		// auth.MaxCodeAttempts each code allows.
+		verifying := middleware.RateLimit(verifyLimit, "too many verification attempts, try again later")
+		a.POST("/resend-verification", verifying, authHandler.ResendVerification)
+		a.POST("/whatsapp/send-code", verifying, authHandler.SendPhoneCode)
+		a.POST("/whatsapp/verify", verifying, authHandler.VerifyPhone)
 		// Link tokens are 256 random bits: guessing is not a concern here.
 		a.POST("/verify-email", authHandler.VerifyEmail)
+		a.GET("/verification-methods", authHandler.VerificationMethods)
 		a.POST("/logout", authHandler.Logout)
 
 		v1.GET("/listings", listingHandler.Search)

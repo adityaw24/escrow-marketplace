@@ -26,6 +26,7 @@ import (
 	"escrow-marketplace/api/internal/payment"
 	"escrow-marketplace/api/internal/payout"
 	"escrow-marketplace/api/internal/server"
+	"escrow-marketplace/api/internal/whatsapp"
 	"escrow-marketplace/api/migrations"
 )
 
@@ -159,6 +160,16 @@ func serve() error {
 		slog.Info("email enabled", "smtp_host", cfg.SMTPHost)
 	} else {
 		slog.Warn("SMTP_HOST not set: emails are written to the log (development only)")
+	}
+	if cfg.WhatsAppEnabled() {
+		opts = append(opts, server.WithWhatsApp(whatsapp.NewCloud(whatsapp.CloudConfig{
+			BaseURL: cfg.WhatsAppAPIURL, AccessToken: cfg.WhatsAppAccessToken,
+			PhoneNumberID: cfg.WhatsAppPhoneNumberID,
+			Template:      cfg.WhatsAppTemplate, Language: cfg.WhatsAppTemplateLang,
+		})))
+		slog.Info("whatsapp verification enabled", "template", cfg.WhatsAppTemplate)
+	} else {
+		slog.Warn("WHATSAPP_ACCESS_TOKEN not set: accounts verify by email only (development: codes go to the log)")
 	}
 	if cfg.PayoutsEnabled() {
 		xendit := payout.NewXendit(cfg.XenditPayoutSecretKey, cfg.XenditBaseURL)

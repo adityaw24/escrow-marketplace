@@ -10,6 +10,7 @@ import (
 
 	"escrow-marketplace/api/internal/db"
 	"escrow-marketplace/api/internal/httpx"
+	"escrow-marketplace/api/internal/whatsapp"
 )
 
 type Handler struct {
@@ -36,15 +37,22 @@ func NewHandler(svc *Service, tokens *TokenManager, cookie CookieOptions) *Handl
 
 // UserResponse is the public shape of a user: never include password_hash.
 type UserResponse struct {
-	ID        string    `json:"id"`
-	Email     string    `json:"email"`
-	Name      string    `json:"name"`
-	Role      string    `json:"role"`
-	CreatedAt time.Time `json:"created_at"`
+	ID            string    `json:"id"`
+	Email         string    `json:"email"`
+	Name          string    `json:"name"`
+	Role          string    `json:"role"`
+	Phone         *string   `json:"phone"`
+	EmailVerified bool      `json:"email_verified"`
+	PhoneVerified bool      `json:"phone_verified"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 func toUserResponse(u db.User) UserResponse {
-	return UserResponse{ID: u.ID.String(), Email: u.Email, Name: u.Name, Role: u.Role, CreatedAt: u.CreatedAt}
+	return UserResponse{
+		ID: u.ID.String(), Email: u.Email, Name: u.Name, Role: u.Role, Phone: u.Phone,
+		EmailVerified: u.EmailVerifiedAt != nil, PhoneVerified: u.PhoneVerifiedAt != nil,
+		CreatedAt: u.CreatedAt,
+	}
 }
 
 type registerRequest struct {
@@ -53,6 +61,18 @@ type registerRequest struct {
 	Password string `json:"password" binding:"required,min=8,max=72"`
 	// Admins are never created through public registration.
 	Role string `json:"role" binding:"required,oneof=buyer seller"`
+	// Optional WhatsApp number; checked and normalized by the service.
+	Phone     string `json:"phone" binding:"max=30"`
+	VerifyVia string `json:"verify_via" binding:"omitempty,oneof=email whatsapp"`
+}
+
+type phoneCodeRequest struct {
+	Email string `json:"email" binding:"required,email,max=254"`
+}
+
+type verifyPhoneRequest struct {
+	Email string `json:"email" binding:"required,email,max=254"`
+	Code  string `json:"code" binding:"required,len=6,numeric"`
 }
 
 type verifyEmailRequest struct {
@@ -74,17 +94,26 @@ func (h *Handler) Register(c *gin.Context) {
 		httpx.BindError(c, err)
 		return
 	}
+	if req.VerifyVia == "" {
+		req.VerifyVia = ViaEmail
+	}
 	user, err := h.svc.Register(c.Request.Context(), RegisterInput(req))
-	if errors.Is(err, ErrEmailTaken) {
+	switch {
+	case errors.Is(err, ErrEmailTaken):
 		httpx.Error(c, http.StatusConflict, "email_taken", err.Error())
 		return
-	}
-	if err != nil {
+	case errors.Is(err, ErrInvalidPhone), errors.Is(err, ErrPhoneRequired):
+		httpx.FieldError(c, "phone", err.Error())
+		return
+	case errors.Is(err, ErrWhatsAppUnavailable):
+		httpx.FieldError(c, "verify_via", err.Error())
+		return
+	case err != nil:
 		slog.Error("register failed", "err", err)
 		httpx.Internal(c)
 		return
 	}
-	c.JSON(http.StatusCreated, gin.H{"user": toUserResponse(user)})
+	c.JSON(http.StatusCreated, gin.H{"user": toUserResponse(user), "verify_via": req.VerifyVia})
 }
 
 func (h *Handler) Login(c *gin.Context) {
@@ -98,8 +127,16 @@ func (h *Handler) Login(c *gin.Context) {
 		httpx.Error(c, http.StatusUnauthorized, "invalid_credentials", err.Error())
 		return
 	}
-	if errors.Is(err, ErrEmailNotVerified) {
-		httpx.Error(c, http.StatusForbidden, "email_not_verified", err.Error())
+	if errors.Is(err, ErrNotVerified) {
+		// The password was right, so the user may see how to verify.
+		var phone *string
+		if user.Phone != nil {
+			masked := whatsapp.Mask(*user.Phone)
+			phone = &masked
+		}
+		httpx.ErrorWithDetails(c, http.StatusForbidden, "account_not_verified", err.Error(), gin.H{
+			"email": user.Email, "whatsapp": phone, "whatsapp_enabled": h.svc.WhatsAppEnabled(),
+		})
 		return
 	}
 	if err != nil {
@@ -125,6 +162,60 @@ func (h *Handler) VerifyEmail(c *gin.Context) {
 	}
 	if err != nil {
 		slog.Error("verify email failed", "err", err)
+		httpx.Internal(c)
+		return
+	}
+	h.setSessionCookie(c, token, int(h.tokens.TTL().Seconds()))
+	c.JSON(http.StatusOK, gin.H{"user": toUserResponse(user)})
+}
+
+// VerificationMethods tells the web app which ways to verify it can offer.
+func (h *Handler) VerificationMethods(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{"email": true, "whatsapp": h.svc.WhatsAppEnabled()})
+}
+
+// SendPhoneCode answers 202 whether or not a code was sent.
+func (h *Handler) SendPhoneCode(c *gin.Context) {
+	var req phoneCodeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.BindError(c, err)
+		return
+	}
+	err := h.svc.SendPhoneCode(c.Request.Context(), req.Email)
+	if errors.Is(err, ErrWhatsAppUnavailable) {
+		httpx.Error(c, http.StatusServiceUnavailable, "whatsapp_unavailable", err.Error())
+		return
+	}
+	if err != nil {
+		slog.Error("send whatsapp code failed", "err", err)
+		httpx.Internal(c)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{
+		"message": "If this account has a WhatsApp number waiting for confirmation, a new code is on its way.",
+	})
+}
+
+// VerifyPhone checks a WhatsApp code and logs the user in.
+func (h *Handler) VerifyPhone(c *gin.Context) {
+	var req verifyPhoneRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.BindError(c, err)
+		return
+	}
+	user, token, err := h.svc.VerifyPhone(c.Request.Context(), req.Email, req.Code)
+	switch {
+	case errors.Is(err, ErrInvalidCode):
+		httpx.Error(c, http.StatusBadRequest, "invalid_code", err.Error())
+		return
+	case errors.Is(err, ErrCodeExpired):
+		httpx.Error(c, http.StatusBadRequest, "code_expired", err.Error())
+		return
+	case errors.Is(err, ErrPhoneTaken):
+		httpx.Error(c, http.StatusConflict, "phone_taken", err.Error())
+		return
+	case err != nil:
+		slog.Error("verify whatsapp failed", "err", err)
 		httpx.Internal(c)
 		return
 	}
