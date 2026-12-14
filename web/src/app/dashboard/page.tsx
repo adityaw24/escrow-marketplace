@@ -51,6 +51,9 @@ export default function DashboardPage() {
       >
         {user.role === "seller" ? "Manage my services" : "Browse services"}
       </Link>
+      <Link href="/orders" className="ml-3 mt-8 inline-block rounded-md border border-black/15 px-4 py-2 font-medium dark:border-white/20">
+        My orders
+      </Link>
     </main>
   );
 }

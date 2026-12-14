@@ -10,7 +10,10 @@ export function SiteHeader() {
         <Link href="/listings" className="opacity-80 hover:opacity-100">
           Browse services
         </Link>
-        <Link href="/dashboard" className="ml-auto opacity-80 hover:opacity-100">
+        <Link href="/orders" className="ml-auto opacity-80 hover:opacity-100">
+          Orders
+        </Link>
+        <Link href="/dashboard" className="opacity-80 hover:opacity-100">
           Dashboard
         </Link>
       </nav>
