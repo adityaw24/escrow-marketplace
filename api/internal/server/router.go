@@ -15,6 +15,7 @@ import (
 	"escrow-marketplace/api/internal/db"
 	"escrow-marketplace/api/internal/httpx"
 	"escrow-marketplace/api/internal/listing"
+	"escrow-marketplace/api/internal/middleware"
 	"escrow-marketplace/api/internal/order"
 )
 
@@ -26,11 +27,17 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
 	httpx.UseJSONFieldNames()
 
 	r := gin.New()
-	// Only the gateway may tell us the client's IP; from anyone else X-Forwarded-For is ignored.
+	// Only these proxies (the Next.js server) may tell us the client's IP;
+	// from anyone else X-Forwarded-For is ignored, so it cannot be faked.
 	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
 		panic(err)
 	}
-	r.Use(gin.Recovery(), requestLogger())
+	r.Use(
+		gin.Recovery(),
+		middleware.RequestID(),
+		requestLogger(),
+		middleware.SecurityHeaders(cfg.HSTS),
+	)
 	r.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.CORSOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE"},
@@ -55,11 +62,28 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
-	v1 := r.Group("/api/v1")
+	var apiLimit, authLimit *middleware.KeyedLimiter
+	if cfg.APIRatePerSecond > 0 {
+		apiLimit = middleware.NewKeyedLimiter(cfg.APIRatePerSecond, cfg.APIBurst)
+	}
+	if cfg.AuthRatePerMinute > 0 {
+		authLimit = middleware.NewKeyedLimiter(cfg.AuthRatePerMinute/60, cfg.AuthBurst)
+	}
+	maxBody := cfg.MaxBodyBytes
+	if maxBody <= 0 {
+		maxBody = 1 << 20
+	}
+
+	v1 := r.Group("/api/v1",
+		middleware.RateLimit(apiLimit, "too many requests, slow down"),
+		middleware.MaxBodySize(maxBody),
+	)
 	{
+		// A stricter limit on login and registration slows down password guessing.
 		a := v1.Group("/auth")
-		a.POST("/register", authHandler.Register)
-		a.POST("/login", authHandler.Login)
+		guarded := middleware.RateLimit(authLimit, "too many login or registration attempts, try again later")
+		a.POST("/register", guarded, authHandler.Register)
+		a.POST("/login", guarded, authHandler.Login)
 		a.POST("/logout", authHandler.Logout)
 
 		v1.GET("/listings", listingHandler.Search)
@@ -92,7 +116,7 @@ func requestLogger() gin.HandlerFunc {
 			"status", c.Writer.Status(),
 			"duration_ms", time.Since(start).Milliseconds(),
 			"ip", c.ClientIP(),
-			"request_id", c.GetHeader("X-Request-ID"), // set by the gateway
+			"request_id", c.GetString(middleware.RequestIDHeader),
 		)
 	}
 }

@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
-// The browser reaches both this app and the API through the gateway
-// (http://localhost:8000), which routes /api/* to the Go API.
+// The browser calls /api/* on the same origin; Next.js forwards it to the Go API.
+// Same origin means the httpOnly session cookie just works, with no CORS setup.
+const apiUrl = process.env.API_URL ?? "http://localhost:8080";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
@@ -13,6 +14,9 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  rewrites() {
+    return [{ source: "/api/:path*", destination: `${apiUrl}/api/:path*` }];
   },
 };
 

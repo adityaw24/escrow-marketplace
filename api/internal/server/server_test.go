@@ -245,3 +245,28 @@ func TestRegisterValidationMessages(t *testing.T) {
 		}
 	}
 }
+
+// The full router applies the login limit before the handler runs.
+func TestLoginIsRateLimited(t *testing.T) {
+	fresh(t)
+	limited := server.NewRouter(config.Config{
+		JWTSecret:         "integration-test-secret-at-least-32-chars",
+		JWTTTL:            time.Hour,
+		CORSOrigins:       []string{"http://localhost:3001"},
+		AuthRatePerMinute: 5,
+		AuthBurst:         5,
+	}, pool)
+
+	codes := []int{}
+	for range 6 {
+		req := httptest.NewRequest("POST", "/api/v1/auth/login",
+			bytes.NewBufferString(`{"email":"nobody@test.dev","password":"wrong-password"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		limited.ServeHTTP(rec, req)
+		codes = append(codes, rec.Code)
+	}
+	if codes[4] != http.StatusUnauthorized || codes[5] != http.StatusTooManyRequests {
+		t.Fatalf("want five 401s then 429, got %v", codes)
+	}
+}

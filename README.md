@@ -4,31 +4,17 @@
 
 A service marketplace where a buyer's payment is held in escrow and released to the seller only when the work is accepted.
 
-- **Gateway:** Go standard library reverse proxy, the single public entry point
 - **Backend:** Go, Gin, PostgreSQL (pgx + sqlc), goose migrations
 - **Frontend:** Next.js (App Router), TypeScript, Tailwind CSS
 
 ## Architecture
 
 ```
-                       ┌──────────────────────────────┐
- browser ── :8000 ───▶ │ gateway (Go)                 │
-                       │  rate limits · request IDs   │
-                       │  body limit · security hdrs  │
-                       └───────┬──────────────┬───────┘
-                       /api/*  │              │  everything else
-                               ▼              ▼
-                      ┌──────────────┐  ┌──────────────┐
-                      │ API (Go/Gin) │◀─│ web (Next.js)│  Server Components call
-                      │    :8080     │  │    :3001     │  the API directly
-                      └──────┬───────┘  └──────────────┘
-                             ▼
-                      ┌──────────────┐
-                      │ PostgreSQL   │
-                      └──────────────┘
+ browser ──▶ Next.js :3001 ── /api/* rewrite ──▶ Go API :8080 ──▶ PostgreSQL
+                  └── Server Components call the API directly ──┘
 ```
 
-The browser only talks to the gateway, so the site and the API share one origin: the session cookie works without CORS, and every API call passes the same rate limits.
+The browser only talks to Next.js, so the site and the API share one origin and the session cookie works without CORS. Request protection (rate limits, body limits, request IDs) lives in the API itself, so it applies to every caller.
 
 ## Status
 
@@ -36,7 +22,7 @@ Phase 1 of 4 is in progress.
 
 - [x] Auth: register, login, logout, current user (argon2id password hashing, JWT in an httpOnly cookie)
 - [x] Service listings: sellers create, edit, pause and archive services; buyers browse and search
-- [x] Orders and the order state machine (payment is simulated in development until the gateway is connected)
+- [x] Orders and the order state machine (payment is simulated in development until the payment gateway is connected)
 - [ ] Payments with Midtrans or Xendit (sandbox), verified webhooks, idempotency
 - [ ] Escrow, double-entry ledger, seller withdrawals
 - [ ] Realtime chat, background jobs, admin dashboard
@@ -57,10 +43,9 @@ Then run each of these in its own terminal:
 ```bash
 make api                           # API on :8080
 make web                           # Next.js on :3001
-make gateway                       # gateway on :8000
 ```
 
-Open **http://localhost:8000**. Opening :3001 directly shows the pages, but API calls from the browser only work through the gateway.
+Open **http://localhost:3001**.
 
 ## API
 
@@ -116,25 +101,25 @@ pending_payment --pay--> paid --start--> in_progress --deliver--> delivered --ac
 - Every change is written to `order_events` in the same transaction, which gives each order a full history.
 - With `APP_ENV=development`, the buyer can trigger `pay` to simulate a payment. It is recorded as a system action, and the route refuses it in any other environment.
 
-## Gateway
+## Request protection
+
+Middleware in `api/internal/middleware` runs on every API request.
 
 | Policy | Default | Why |
 | ------ | ------- | --- |
-| Rate limit on `/api/*`, per client IP | 20 requests/s, burst 40 | Protects the API from floods |
+| Rate limit on `/api/v1/*`, per client IP | 20 requests/s, burst 40 | Protects the API from floods |
 | Rate limit on login and register, per client IP | 5 per minute | Slows down password guessing |
-| Request body limit on `/api/*` | 1 MiB | Rejects oversized uploads before they reach the API, chunked ones included |
-| `X-Request-ID` | Kept if well-formed, otherwise generated | The same ID appears in gateway and API logs |
-| Security headers | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`; HSTS when `HSTS=true` | Safer defaults for every page |
-| `X-Forwarded-For` | Client-sent values are dropped | Clients cannot fake their IP to escape rate limits. Set `TRUST_FORWARDED_FOR=true` only behind a load balancer |
+| Request body limit | 1 MiB | Rejects oversized bodies, chunked ones included |
+| `X-Request-ID` | Kept if well-formed, otherwise generated | Returned to the client and written to every log line |
+| Security headers | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`; HSTS when `HSTS=true` | Safer defaults |
 
-Blocked requests get `429` with `Retry-After`, in the same JSON error shape as the API. If an upstream is down, API calls get a JSON `502`. WebSocket upgrades and streamed pages pass through, so Next.js hot reload and streaming work. All settings are environment variables; see `gateway/.env.example`.
+Blocked requests get `429` with `Retry-After`. All limits are environment variables (see `api/.env.example`); a rate of `0` turns a limit off.
+
+**Client IP.** The API reads `X-Forwarded-For` only from `TRUSTED_PROXIES` (the Next.js server, loopback by default), so clients cannot fake their IP to escape the limits. In production, the API must see the real client IP, or every user would share one rate-limit bucket. Either run Next.js and the API in the same private network and list Next.js's address in `TRUSTED_PROXIES`, or have the browser call the API on its own subdomain.
 
 ## Project layout
 
 ```
-gateway/
-  cmd/gateway/        entry point, graceful shutdown
-  internal/gateway/   routing, rate limiter, middleware, tests
 api/
   cmd/api/            entry point, graceful shutdown
   internal/config/    environment config
@@ -143,6 +128,7 @@ api/
   internal/listing/   listing service and handlers
   internal/order/     order state machine, service and handlers
   internal/db/        generated by sqlc (do not edit)
+  internal/middleware/ rate limits, body limit, request IDs, security headers
   internal/httpx/     JSON error helpers
   migrations/         goose SQL migrations
   queries/            SQL used by sqlc
@@ -158,7 +144,6 @@ web/
 ```bash
 make test                          # backend unit tests
 make test-integration              # API tests against a real Postgres (uses the escrow_test database)
-make test-gateway                  # gateway tests
 make migrate-new name=create_listings
 make sqlc                          # after changing queries/*.sql
 ```
