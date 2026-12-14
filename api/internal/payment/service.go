@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,18 +46,26 @@ const (
 	OutcomeRefundRequired Outcome = "refund_required" // paid, but the order no longer accepts payment
 )
 
+// RefreshGap is how often Refresh asks the provider about one payment. Pages
+// that poll faster get the stored status in between.
+const RefreshGap = 3 * time.Second
+
 type Service struct {
 	pool            *pgxpool.Pool
 	q               *db.Queries
 	provider        Provider
 	webURL          string
 	invoiceDuration time.Duration
+
+	mu          sync.Mutex
+	lastRefresh map[uuid.UUID]time.Time // payment ID: last provider check made by Refresh
 }
 
 func NewService(pool *pgxpool.Pool, provider Provider, webURL string, invoiceDuration time.Duration) *Service {
 	return &Service{
 		pool: pool, q: db.New(pool), provider: provider,
 		webURL: strings.TrimRight(webURL, "/"), invoiceDuration: invoiceDuration,
+		lastRefresh: map[uuid.UUID]time.Time{},
 	}
 }
 
@@ -114,15 +123,17 @@ func (s *Service) Checkout(ctx context.Context, orderID, userID uuid.UUID) (db.P
 	if err != nil {
 		return db.Payment{}, err
 	}
-	orderURL := fmt.Sprintf("%s/orders/%s", s.webURL, o.ID)
+	// Xendit sends the buyer back to a page that confirms the payment with
+	// Refresh, so the buyer does not have to wait for the webhook.
+	returnURL := fmt.Sprintf("%s/orders/%s/payment/return", s.webURL, o.ID)
 	inv, err := s.provider.CreateInvoice(ctx, InvoiceRequest{
 		ExternalID:  p.ID.String(), // lets every notification find this payment
 		Amount:      p.Amount,
 		PayerEmail:  email,
 		Description: o.Title,
 		Duration:    s.invoiceDuration,
-		SuccessURL:  orderURL,
-		FailureURL:  orderURL,
+		SuccessURL:  returnURL + "?result=success",
+		FailureURL:  returnURL + "?result=failed",
 	})
 	if err != nil {
 		reason := "could not create invoice"
@@ -158,6 +169,47 @@ func (s *Service) Latest(ctx context.Context, orderID, userID uuid.UUID) (*db.Pa
 		return nil, err
 	}
 	return &p, nil
+}
+
+// Refresh is Latest, but an open payment is first checked with the provider,
+// as the reconciler would. It is the fallback for a webhook that is late or
+// lost, used when the buyer comes back from the payment page. A provider error
+// is logged and the stored status returned: the webhook or the reconciler will
+// still settle the payment.
+func (s *Service) Refresh(ctx context.Context, orderID, userID uuid.UUID) (*db.Payment, error) {
+	p, err := s.Latest(ctx, orderID, userID)
+	if err != nil || p == nil || p.Status != StatusPending || p.ProviderRef == nil || !s.claimRefresh(p.ID) {
+		return p, err
+	}
+	inv, err := s.provider.GetInvoice(ctx, *p.ProviderRef)
+	if err != nil {
+		slog.Warn("refreshing payment status", "payment_id", p.ID, "err", err)
+		return p, nil
+	}
+	if _, err := s.Apply(ctx, inv, "status_check"); err != nil {
+		return nil, err
+	}
+	return s.Latest(ctx, orderID, userID)
+}
+
+// claimRefresh reports whether payment id may be checked with the provider
+// now, at most once per RefreshGap, and records the check.
+func (s *Service) claimRefresh(id uuid.UUID) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	if last, ok := s.lastRefresh[id]; ok && now.Sub(last) < RefreshGap {
+		return false
+	}
+	if len(s.lastRefresh) >= 1024 {
+		for k, t := range s.lastRefresh {
+			if now.Sub(t) >= RefreshGap {
+				delete(s.lastRefresh, k)
+			}
+		}
+	}
+	s.lastRefresh[id] = now
+	return true
 }
 
 // Apply processes a provider notification (a webhook, or a status check)
