@@ -2,8 +2,9 @@ import "server-only";
 
 import type { Listing, Page } from "./api";
 
-// Server Components call the Go API directly instead of going through the /api rewrite.
-const API_URL = process.env.API_URL ?? "http://localhost:8080";
+// Server Components call the Go API from the server. API_URL can point to a
+// private address (for example an internal network name); otherwise the public URL is used.
+const API_URL = process.env.API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
 export async function searchListings(params: URLSearchParams): Promise<Page<Listing>> {
   const res = await fetch(`${API_URL}/api/v1/listings?${params}`);
