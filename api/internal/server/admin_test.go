@@ -62,9 +62,34 @@ func TestAdminDashboard(t *testing.T) {
 	code, body = f.call(f.admin, "GET", "/api/v1/admin/payments", nil)
 	expect(t, "payments", code, http.StatusOK, body)
 
+	// Payments here are simulated, so only the payout has notifications:
+	// its create call and the webhook that reported the failure.
+	code, body = f.call(f.admin, "GET", "/api/v1/admin/webhooks", nil)
+	expect(t, "webhooks", code, http.StatusOK, body)
+	last := body["last_webhook"].(map[string]any)
+	if last["invoice"] != nil || last["payout"] == nil {
+		t.Fatalf("last webhooks: %v", last)
+	}
+	if items := body["items"].([]any); len(items) != 2 {
+		t.Fatalf("events: %v", items)
+	}
+	code, body = f.call(f.admin, "GET", "/api/v1/admin/webhooks?source=webhook", nil)
+	expect(t, "webhooks filtered", code, http.StatusOK, body)
+	items := body["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("webhook events: %v", items)
+	}
+	if e := items[0].(map[string]any); e["kind"] != "payout" || e["reference"] != "disb-1" || e["status"] != "FAILED" || e["order_id"] != nil {
+		t.Fatalf("webhook event: %v", e)
+	}
+	code, body = f.call(f.admin, "GET", "/api/v1/admin/webhooks?source=nonsense", nil)
+	expect(t, "bad source", code, http.StatusBadRequest, body)
+
 	for _, c := range []client{f.buyer, f.seller} {
 		code, body = f.call(c, "GET", "/api/v1/admin/overview", nil)
 		expect(t, "non-admin overview", code, http.StatusForbidden, body)
+		code, body = f.call(c, "GET", "/api/v1/admin/webhooks", nil)
+		expect(t, "non-admin webhooks", code, http.StatusForbidden, body)
 	}
 }
 

@@ -183,6 +183,7 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 		adm.GET("/orders/:id", adminHandler.Order)
 		adm.GET("/payments", adminHandler.Payments)
 		adm.GET("/payouts", adminHandler.Payouts)
+		adm.GET("/webhooks", adminHandler.Webhooks)
 		adm.GET("/ledger", payoutHandler.LedgerBalances)
 
 		seller.GET("/me/listings", listingHandler.Mine)

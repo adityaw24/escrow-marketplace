@@ -51,14 +51,11 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
               kind: "error",
               message: "This order has no payment yet.",
             });
-          if (payment.status === "paid")
-            return setPhase({ kind: "paid", payment });
-          if (payment.status !== "pending")
-            return setPhase({ kind: "closed", payment });
+          if (payment.status === "paid") return setPhase({ kind: "paid", payment });
+          if (payment.status !== "pending") return setPhase({ kind: "closed", payment });
         } catch (err) {
           if (cancelled) return;
-          if (err instanceof ApiError && err.status === 401)
-            return router.replace("/login");
+          if (err instanceof ApiError && err.status === 401) return router.replace("/login");
           if (err instanceof ApiError && err.status === 404)
             return setPhase({ kind: "error", message: "Order not found." });
           lastError = err;
@@ -80,10 +77,7 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
 
   useEffect(() => {
     if (phase.kind !== "paid") return;
-    const timer = setTimeout(
-      () => router.replace(orderHref),
-      REDIRECT_AFTER_MS,
-    );
+    const timer = setTimeout(() => router.replace(orderHref), REDIRECT_AFTER_MS);
     return () => clearTimeout(timer);
   }, [phase.kind, orderHref, router]);
 
@@ -93,10 +87,7 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
   }
 
   const backLink = (label: string) => (
-    <Link
-      href={orderHref}
-      className="text-sm text-emerald-700 underline dark:text-emerald-400"
-    >
+    <Link href={orderHref} className="text-sm text-emerald-700 underline dark:text-emerald-400">
       {label}
     </Link>
   );
@@ -105,10 +96,7 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
     case "checking":
       return (
         <Panel title="Confirming your payment…" tone="neutral">
-          <p>
-            Checking with Xendit. This usually takes a few seconds; please keep
-            this page open.
-          </p>
+          <p>Checking with Xendit. This usually takes a few seconds; please keep this page open.</p>
         </Panel>
       );
     case "paid":
@@ -116,11 +104,8 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
         <Panel title="Payment confirmed" tone="success">
           <p className="mb-3">
             {formatRupiah(phase.payment.amount)}
-            {phase.payment.payment_method && (
-              <> via {phase.payment.payment_method}</>
-            )}{" "}
-            is held in escrow until you accept the work. Taking you back to your
-            order…
+            {phase.payment.payment_method && <> via {phase.payment.payment_method}</>} is held in escrow until you
+            accept the work. Taking you back to your order…
           </p>
           {backLink("Go to the order now")}
         </Panel>
@@ -129,8 +114,8 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
       return (
         <Panel title="Payment not completed" tone="warning">
           <p className="mb-3">
-            The payment page was closed before the payment went through. No
-            money was taken; you can pay again from the order.
+            The payment page was closed before the payment went through. No money was taken; you can pay again from the
+            order.
           </p>
           {backLink("Back to the order")}
         </Panel>
@@ -138,11 +123,7 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
     case "closed":
       return (
         <Panel
-          title={
-            phase.payment.status === "refund_required"
-              ? "Payment will be refunded"
-              : "Payment not completed"
-          }
+          title={phase.payment.status === "refund_required" ? "Payment will be refunded" : "Payment not completed"}
           tone="warning"
         >
           <p className="mb-3">
@@ -160,9 +141,8 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
       return (
         <Panel title="Waiting for confirmation" tone="neutral">
           <p className="mb-3">
-            Xendit has not confirmed the payment yet. Some methods, such as bank
-            transfers, take a few minutes. If you paid, the order updates on its
-            own; you do not need to pay again.
+            Xendit has not confirmed the payment yet. Some methods, such as bank transfers, take a few minutes. If you
+            paid, the order updates on its own; you do not need to pay again.
           </p>
           <div className="flex items-center gap-4">
             <button
@@ -178,10 +158,7 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
     case "error":
       return (
         <Panel title="Could not check the payment" tone="warning">
-          <p className="mb-3">
-            {phase.message} If you paid, the order still updates once Xendit
-            confirms it.
-          </p>
+          <p className="mb-3">{phase.message} If you paid, the order still updates once Xendit confirms it.</p>
           <div className="flex items-center gap-4">
             <button onClick={checkAgain} className="text-sm underline">
               Try again
@@ -197,24 +174,12 @@ const TONE = {
   neutral: "border-black/10 dark:border-white/15",
   success:
     "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
-  warning:
-    "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200",
+  warning: "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200",
 };
 
-function Panel({
-  title,
-  tone,
-  children,
-}: {
-  title: string;
-  tone: keyof typeof TONE;
-  children: React.ReactNode;
-}) {
+function Panel({ title, tone, children }: { title: string; tone: keyof typeof TONE; children: React.ReactNode }) {
   return (
-    <section
-      className={`rounded-lg border p-6 text-sm ${TONE[tone]}`}
-      aria-live="polite"
-    >
+    <section className={`rounded-lg border p-6 text-sm ${TONE[tone]}`} aria-live="polite">
       <h1 className="mb-2 text-lg font-semibold">{title}</h1>
       {children}
     </section>

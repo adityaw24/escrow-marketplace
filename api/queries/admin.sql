@@ -47,3 +47,25 @@ LIMIT 100;
 
 -- name: PromoteToAdmin :one
 UPDATE users SET role = 'admin', updated_at = now() WHERE email = lower(sqlc.arg('email')) RETURNING id;
+
+-- name: AdminListProviderEvents :many
+-- Notifications about invoices and payouts, newest first: webhooks, status
+-- checks, and the payout create call. Payloads are left out: they can hold
+-- the payer's details.
+SELECT 'invoice'::TEXT AS kind, e.provider_ref AS reference, e.status, e.source, e.received_at, p.order_id
+FROM payment_events e
+LEFT JOIN payments p ON p.provider = e.provider AND p.provider_ref = e.provider_ref
+WHERE sqlc.narg('source')::TEXT IS NULL OR e.source = sqlc.narg('source')
+UNION ALL
+SELECT 'payout', COALESCE(po.provider_ref, po.id::TEXT), e.status, e.source, e.received_at, NULL
+FROM payout_events e
+JOIN payouts po ON po.id = e.payout_id
+WHERE sqlc.narg('source')::TEXT IS NULL OR e.source = sqlc.narg('source')
+ORDER BY received_at DESC
+LIMIT 100;
+
+-- name: AdminLastInvoiceWebhook :one
+SELECT received_at FROM payment_events WHERE source = 'webhook' ORDER BY received_at DESC LIMIT 1;
+
+-- name: AdminLastPayoutWebhook :one
+SELECT received_at FROM payout_events WHERE source = 'webhook' ORDER BY received_at DESC LIMIT 1;
