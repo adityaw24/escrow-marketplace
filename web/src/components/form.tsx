@@ -31,7 +31,10 @@ const control =
 
 export const inputClass = cn(control, "h-10 px-3");
 export const textareaClass = cn(control, "px-3 py-2 leading-relaxed");
-export const selectClass = cn(control, "h-10 pr-8 pl-3");
+const selectBase = cn(control, "ui-select open:border-brand open:ring-4 open:ring-ring");
+export const selectClass = cn(selectBase, "h-10 pl-3");
+/** A compact select for filters. */
+export const filterSelectClass = cn(selectBase, "h-9 w-auto pl-3");
 
 /** A labelled control with an optional hint and error. */
 export function FormField({

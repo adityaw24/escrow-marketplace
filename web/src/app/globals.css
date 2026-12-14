@@ -83,3 +83,141 @@ body {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
+
+/*
+ * Selects. Every browser gets a styled trigger with a chevron. Browsers with
+ * customizable select (Chrome and Edge 135+) also get a styled dropdown; the
+ * element stays a native <select>, so keyboard use, screen readers and form
+ * submission work as before. Others fall back to the system menu.
+ */
+@layer components {
+  .ui-select {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a94a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 0.75rem center;
+    background-repeat: no-repeat;
+    background-size: 1rem;
+    padding-right: 2.25rem;
+    cursor: pointer;
+  }
+
+  @supports (appearance: base-select) {
+    .ui-select,
+    .ui-select::picker(select) {
+      appearance: base-select;
+    }
+
+    .ui-select {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      background-image: none;
+      padding-right: 0.75rem;
+    }
+
+    .ui-select::picker-icon {
+      content: "";
+      margin-left: auto;
+      width: 1rem;
+      height: 1rem;
+      background-color: var(--faint);
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+        center / contain no-repeat;
+      transition: rotate 0.2s ease;
+    }
+
+    .ui-select:open::picker-icon {
+      rotate: 180deg;
+      background-color: var(--brand-text);
+    }
+
+    .ui-select::picker(select) {
+      margin-block: 0.375rem;
+      min-width: anchor-size(width);
+      max-height: min(20rem, 60vh);
+      overflow-y: auto;
+      padding: 0.375rem;
+      border: 1px solid var(--line);
+      border-radius: 0.875rem;
+      background: var(--surface);
+      color: var(--fg);
+      box-shadow:
+        0 1px 2px rgb(15 23 42 / 0.06),
+        0 12px 32px -8px rgb(15 23 42 / 0.22);
+      opacity: 0;
+      translate: 0 -0.25rem;
+      transition:
+        opacity 0.15s ease,
+        translate 0.15s ease,
+        overlay 0.15s allow-discrete,
+        display 0.15s allow-discrete;
+    }
+
+    .ui-select:open::picker(select) {
+      opacity: 1;
+      translate: 0 0;
+    }
+
+    @starting-style {
+      .ui-select:open::picker(select) {
+        opacity: 0;
+        translate: 0 -0.25rem;
+      }
+    }
+
+    .ui-select option {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 0.75rem;
+      border-radius: 0.5rem;
+      font-size: 0.875rem;
+      color: var(--fg);
+      cursor: pointer;
+      transition: background-color 0.1s ease;
+    }
+
+    .ui-select option:hover,
+    .ui-select option:focus-visible {
+      background: var(--subtle);
+      outline: none;
+    }
+
+    .ui-select option:checked {
+      background: var(--brand-soft);
+      color: var(--brand-text);
+      font-weight: 600;
+    }
+
+    .ui-select option::checkmark {
+      order: 1;
+      margin-left: auto;
+      content: "✓";
+      font-weight: 700;
+    }
+
+    .ui-select optgroup {
+      padding-top: 0.25rem;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--faint);
+    }
+
+    .ui-select optgroup + optgroup {
+      margin-top: 0.25rem;
+      border-top: 1px solid var(--line);
+    }
+
+    .ui-select optgroup option {
+      letter-spacing: normal;
+      text-transform: none;
+      font-weight: 400;
+    }
+
+    .ui-select optgroup option:checked {
+      font-weight: 600;
+    }
+  }
+}

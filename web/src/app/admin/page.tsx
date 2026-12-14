@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { selectClass as baseSelect } from "@/components/form";
+import { filterSelectClass as selectClass } from "@/components/form";
 import { CopyIcon } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
 import {
@@ -54,8 +54,6 @@ const ACCOUNT_LABEL: Record<string, string> = {
 const tableClass =
   "w-full text-left text-sm [&_td]:px-4 [&_td]:py-3 [&_td]:align-top [&_th]:px-4 [&_th]:py-2.5 [&_th]:text-xs " +
   "[&_th]:font-semibold [&_th]:tracking-wide [&_th]:text-muted [&_th]:uppercase [&_thead]:bg-subtle";
-const selectClass = cn(baseSelect, "h-9 w-auto");
-
 const rowClass = "border-t border-line transition-colors hover:bg-subtle/60";
 const linkClass = "font-semibold hover:text-brand-text hover:underline";
 
