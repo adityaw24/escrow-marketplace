@@ -28,8 +28,8 @@ Phase 1 of 4 is in progress.
 
 - [x] Auth: register, login, logout, current user (argon2id password hashing, JWT in an httpOnly cookie)
 - [x] Service listings: sellers create, edit, pause and archive services; buyers browse and search
-- [x] Orders and the order state machine (payment is simulated in development until the payment gateway is connected)
-- [ ] Payments with Midtrans or Xendit (sandbox), verified webhooks, idempotency
+- [x] Orders and the order state machine
+- [x] Payments with Xendit: hosted invoice page, verified and idempotent webhooks, status checks for missed webhooks
 - [ ] Escrow, double-entry ledger, seller withdrawals
 - [ ] Realtime chat, background jobs, admin dashboard
 
@@ -73,6 +73,9 @@ Open **http://localhost:3001**. The browser calls the API on http://localhost:80
 | GET    | `/api/v1/me/orders`     | yes  | Orders where you are the buyer or the seller |
 | GET    | `/api/v1/orders/:id`    | buyer or seller of the order | Order, its history, and `available_actions` for you |
 | POST   | `/api/v1/orders/:id/actions` | buyer or seller of the order | `{"action": "...", "note": "..."}` |
+| POST   | `/api/v1/orders/:id/payment` | buyer of the order | Returns the Xendit payment page (`checkout_url`), reusing an open one |
+| GET    | `/api/v1/orders/:id/payment` | buyer or seller of the order | Latest payment, or `null` |
+| POST   | `/api/webhooks/xendit/invoice` | `x-callback-token` | Xendit invoice webhook |
 
 Errors always have the shape `{"error": {"code": "...", "message": "..."}}`. Validation errors add a message per field:
 
@@ -105,7 +108,7 @@ pending_payment --pay--> paid --start--> in_progress --deliver--> delivered --ac
 - The status update is a compare-and-set (`WHERE status = <expected>`). If two requests race, exactly one wins and the other gets `409 conflict`; an integration test fires 10 concurrent actions to prove it.
 - Title, price and delivery time are copied from the listing when the order is placed, so later edits to the listing never change an existing order.
 - Every change is written to `order_events` in the same transaction, which gives each order a full history.
-- With `APP_ENV=development`, the buyer can trigger `pay` to simulate a payment. It is recorded as a system action, and the route refuses it in any other environment.
+- Without a Xendit key and with `APP_ENV=development`, the buyer can trigger `pay` to simulate a payment. It is recorded as a system action. With Xendit configured, or in any other environment, it is refused.
 
 ## Request protection
 
@@ -136,7 +139,8 @@ Both apps need a custom domain. If the web app stays on `*.vercel.app`, the API 
 | `COOKIE_SECURE` | `true` |
 | `HSTS` | `true` |
 | `CLIENT_IP_HEADER` | `Fly-Client-IP` on Fly.io |
-| `DATABASE_URL`, `JWT_SECRET` | secrets |
+| `WEB_URL` | `https://yourdomain.com` (where Xendit sends the buyer back) |
+| `DATABASE_URL`, `JWT_SECRET`, `XENDIT_SECRET_KEY`, `XENDIT_CALLBACK_TOKEN` | secrets. Production refuses to start without a Xendit key |
 
 **Web** (for example `yourdomain.com` on Vercel)
 
@@ -167,7 +171,7 @@ pending_payment --pay--> paid --start--> in_progress --deliver--> delivered --ac
 - The status update is a compare-and-set (`WHERE status = <expected>`). If two requests race, exactly one wins and the other gets `409 conflict`; an integration test fires 10 concurrent actions to prove it.
 - Title, price and delivery time are copied from the listing when the order is placed, so later edits to the listing never change an existing order.
 - Every change is written to `order_events` in the same transaction, which gives each order a full history.
-- With `APP_ENV=development`, the buyer can trigger `pay` to simulate a payment. It is recorded as a system action, and the route refuses it in any other environment.
+- Without a Xendit key and with `APP_ENV=development`, the buyer can trigger `pay` to simulate a payment. It is recorded as a system action. With Xendit configured, or in any other environment, it is refused.
 
 ## Request protection
 
@@ -185,6 +189,38 @@ Blocked requests get `429` with `Retry-After`. All limits are environment variab
 
 **Client IP.** The API reads `X-Forwarded-For` only from `TRUSTED_PROXIES` (the Next.js server, loopback by default), so clients cannot fake their IP to escape the limits. In production, the API must see the real client IP, or every user would share one rate-limit bucket. Either run Next.js and the API in the same private network and list Next.js's address in `TRUSTED_PROXIES`, or have the browser call the API on its own subdomain.
 
+## Payments (Xendit)
+
+```
+buyer clicks Pay ──▶ API creates a Xendit invoice (amount from the order) ──▶ buyer pays on Xendit's page
+                                                                                        │
+order: pending_payment ──pay──▶ paid  ◀── webhook (x-callback-token) or status check ◀──┘
+```
+
+- **One invoice per order at a time.** A partial unique index allows only one open payment per order, so double clicks reuse the same page. A new invoice is only created after the previous one expired or failed.
+- **The amount comes from the order** in the database, never from the browser, and the paid amount in the notification must match it exactly. Otherwise the order is not marked as paid.
+- **Webhooks are verified** with the `x-callback-token` header, compared in constant time. Xendit does not sign invoice webhooks, so this token must stay secret.
+- **Idempotent.** Every notification is stored in `payment_events` with a unique key on (invoice, status). A repeated webhook, or a status check after the webhook, does nothing the second time. The payment row is locked while a notification is applied, so concurrent deliveries cannot both pay.
+- **One transaction.** Marking the payment as paid, moving the order to `paid`, and writing the order history commit together or not at all. If processing fails, the API answers 500 and Xendit retries.
+- **Missed webhooks.** Every `PAYMENT_RECONCILE_EVERY` (1 minute), the API asks Xendit about open payments. This also makes local development work without a public webhook URL.
+- **Edge cases.**
+
+  | Situation | Result |
+  | --------- | ------ |
+  | Paid amount differs from the order | Payment `failed`, order unchanged, logged as a warning |
+  | Payment arrives after the buyer cancelled | Payment `refund_required`, order stays `cancelled` |
+  | Invoice expires | Payment `expired`; the buyer can open a new payment page |
+  | Webhook for an invoice we do not know | Ignored with 200, so Xendit stops retrying |
+
+### Set up Xendit (test mode)
+
+1. Create an account at dashboard.xendit.co and switch to **Test mode**.
+2. **Settings → API keys:** create a secret key with write access to Money-in (invoices). Put it in `api/.env` as `XENDIT_SECRET_KEY`.
+3. **Settings → Webhooks:** copy the verification token into `XENDIT_CALLBACK_TOKEN`, and set the **Invoices paid** URL to `https://<your API>/api/webhooks/xendit/invoice`.
+4. Restart the API. The order page now shows **Pay with Xendit**, and Xendit's test payment page can simulate a payment.
+
+Locally, Xendit cannot reach `localhost`, so the status check picks up payments within about a minute. To receive webhooks locally, expose the API with a tunnel (for example `cloudflared tunnel --url http://localhost:8080`) and use that URL in the dashboard.
+
 ## Project layout
 
 ```
@@ -195,6 +231,7 @@ api/
   internal/auth/      password hashing, JWT, handlers, auth middleware
   internal/listing/   listing service and handlers
   internal/order/     order state machine, service and handlers
+  internal/payment/   Xendit client, checkout, webhook handling, status checks
   internal/db/        generated by sqlc (do not edit)
   internal/middleware/ rate limits, body limit, request IDs, security headers
   internal/httpx/     JSON error helpers

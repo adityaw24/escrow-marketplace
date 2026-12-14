@@ -131,3 +131,22 @@ export const ordersApi = {
       body: JSON.stringify({ action, note }),
     }),
 };
+
+export type PaymentStatus = "pending" | "paid" | "expired" | "failed" | "refund_required";
+
+export type Payment = {
+  id: string;
+  status: PaymentStatus;
+  amount: number;
+  checkout_url: string | null;
+  payment_method: string | null;
+  expires_at: string | null;
+  paid_at: string | null;
+  created_at: string;
+};
+
+export const paymentsApi = {
+  /** Resolves to null when there is no payment yet. Rejects with 404 if online payments are off. */
+  get: (orderId: string) => apiFetch<{ payment: Payment | null }>(`/orders/${orderId}/payment`),
+  checkout: (orderId: string) => apiFetch<{ payment: Payment }>(`/orders/${orderId}/payment`, { method: "POST" }),
+};

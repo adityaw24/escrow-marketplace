@@ -117,56 +117,66 @@ func (s *Service) ListForUser(ctx context.Context, userID uuid.UUID) ([]db.Order
 
 // Perform applies an action through the state machine and records it in the order's history.
 func (s *Service) Perform(ctx context.Context, orderID uuid.UUID, actor Actor, action Action, note string) (db.Order, error) {
+	var updated db.Order
+	err := s.inTx(ctx, func(q *db.Queries) error {
+		var err error
+		updated, err = PerformWith(ctx, q, orderID, actor, action, note)
+		return err
+	})
+	return updated, err
+}
+
+// PerformWith is Perform inside a transaction the caller already holds,
+// so another change (such as marking a payment as paid) commits or rolls
+// back together with the order's status change.
+func PerformWith(ctx context.Context, q *db.Queries, orderID uuid.UUID, actor Actor, action Action, note string) (db.Order, error) {
 	note = strings.TrimSpace(note)
 	if NeedsNote(action) && note == "" {
 		return db.Order{}, ErrNoteRequired
 	}
 
-	var updated db.Order
-	err := s.inTx(ctx, func(q *db.Queries) error {
-		o, err := q.GetOrder(ctx, orderID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
+	o, err := q.GetOrder(ctx, orderID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Order{}, ErrNotFound
+	}
+	if err != nil {
+		return db.Order{}, err
+	}
 
-		party := PartySystem
-		if !actor.System {
-			p, ok := PartyOf(o, actor.UserID)
-			if !ok {
-				return ErrNotFound
-			}
-			party = p
+	party := PartySystem
+	if !actor.System {
+		p, ok := PartyOf(o, actor.UserID)
+		if !ok {
+			return db.Order{}, ErrNotFound
 		}
+		party = p
+	}
 
-		next, err := Next(Status(o.Status), action, party)
-		if err != nil {
-			return err
-		}
+	next, err := Next(Status(o.Status), action, party)
+	if err != nil {
+		return db.Order{}, err
+	}
 
-		updated, err = q.TransitionOrder(ctx, db.TransitionOrderParams{
-			ID:         o.ID,
-			FromStatus: o.Status,
-			ToStatus:   string(next),
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrConflict
-		}
-		if err != nil {
-			return err
-		}
+	updated, err := q.TransitionOrder(ctx, db.TransitionOrderParams{
+		ID:         o.ID,
+		FromStatus: o.Status,
+		ToStatus:   string(next),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Order{}, ErrConflict
+	}
+	if err != nil {
+		return db.Order{}, err
+	}
 
-		from := o.Status
-		return q.InsertOrderEvent(ctx, db.InsertOrderEventParams{
-			OrderID:    o.ID,
-			ActorID:    actor.id(),
-			Action:     string(action),
-			FromStatus: &from,
-			ToStatus:   string(next),
-			Note:       note,
-		})
+	from := o.Status
+	err = q.InsertOrderEvent(ctx, db.InsertOrderEventParams{
+		OrderID:    o.ID,
+		ActorID:    actor.id(),
+		Action:     string(action),
+		FromStatus: &from,
+		ToStatus:   string(next),
+		Note:       note,
 	})
 	return updated, err
 }
