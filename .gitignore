@@ -1,0 +1,14 @@
+# Secrets
+.env
+!.env.example
+
+# Go
+/api/bin/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+.DS_Store
