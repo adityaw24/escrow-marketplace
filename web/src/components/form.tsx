@@ -1,55 +1,93 @@
 import type { InputHTMLAttributes, ReactNode } from "react";
 
-export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
+import { Alert, Button, Card, cn } from "./ui";
+
+export function AuthCard({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
   return (
-    <main className="flex flex-1 items-center justify-center px-4 py-16">
-      <div className="w-full max-w-sm rounded-xl border border-black/10 p-8 shadow-sm dark:border-white/15">
-        <h1 className="mb-6 text-2xl font-semibold">{title}</h1>
-        {children}
+    <main className="flex flex-1 items-center justify-center px-4 py-12 sm:py-20">
+      <div className="w-full max-w-md">
+        <Card className="p-6 sm:p-8">
+          <h1 className="text-xl font-bold tracking-tight">{title}</h1>
+          {description && <p className="mt-1 text-sm text-muted">{description}</p>}
+          <div className="mt-6">{children}</div>
+        </Card>
       </div>
     </main>
   );
 }
 
-export const inputClass =
-  "w-full rounded-md border border-black/15 bg-transparent px-3 py-2 outline-none focus:border-emerald-600 dark:border-white/20";
+const control =
+  "w-full rounded-lg border border-line-strong bg-surface text-sm text-fg shadow-xs transition-colors " +
+  "placeholder:text-faint focus:border-brand focus:ring-4 focus:ring-ring focus:outline-none " +
+  "aria-invalid:border-red-400 disabled:opacity-60";
 
-export function Field({
+export const inputClass = cn(control, "h-10 px-3");
+export const textareaClass = cn(control, "px-3 py-2 leading-relaxed");
+export const selectClass = cn(control, "h-10 pr-8 pl-3");
+
+/** A labelled control with an optional hint and error. */
+export function FormField({
   label,
+  hint,
   error,
-  ...props
-}: { label: string; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
+  children,
+  className,
+}: {
+  label: ReactNode;
+  hint?: ReactNode;
+  error?: string;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
-    <label className="mb-4 block text-sm">
-      <span className="mb-1 block font-medium">{label}</span>
-      <input {...props} aria-invalid={error ? true : undefined} className={inputClass} />
+    <label className={cn("mb-4 block", className)}>
+      <span className="mb-1.5 flex items-baseline justify-between gap-2 text-sm font-medium">{label}</span>
+      {children}
+      {hint && !error && <span className="mt-1.5 block text-xs text-muted">{hint}</span>}
       <FieldError message={error} />
     </label>
   );
 }
 
+export function Field({
+  label,
+  hint,
+  error,
+  ...props
+}: { label: string; hint?: ReactNode; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <FormField label={label} hint={hint} error={error}>
+      <input {...props} aria-invalid={error ? true : undefined} className={inputClass} />
+    </FormField>
+  );
+}
+
 export function FieldError({ message }: { message?: string }) {
   if (!message) return null;
-  return <span className="mt-1 block text-xs text-red-600 dark:text-red-400">{message}</span>;
+  return <span className="mt-1.5 block text-xs font-medium text-red-600 dark:text-red-400">{message}</span>;
 }
 
 export function SubmitButton({ pending, children }: { pending: boolean; children: ReactNode }) {
   return (
-    <button
-      type="submit"
-      disabled={pending}
-      className="w-full rounded-md bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-    >
+    <Button type="submit" loading={pending} block size="lg">
       {pending ? "Please wait…" : children}
-    </button>
+    </Button>
   );
 }
 
 export function FormError({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <p role="alert" className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+    <Alert tone="danger" className="mb-4">
       {message}
-    </p>
+    </Alert>
   );
 }

@@ -3,7 +3,22 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { selectClass as baseSelect } from "@/components/form";
+import { CopyIcon } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  cn,
+  EmptyState,
+  Loading as Spinning,
+  Page,
+  PageHeader,
+  Stat,
+  type Tone,
+} from "@/components/ui";
 import {
   adminApi,
   API_URL,
@@ -36,8 +51,29 @@ const ACCOUNT_LABEL: Record<string, string> = {
   "sellers (all)": "Owed to sellers",
 };
 
-const tableClass = "w-full text-left text-sm [&_td]:px-3 [&_td]:py-2 [&_th]:px-3 [&_th]:py-2 [&_th]:font-medium";
-const selectClass = "rounded-md border border-black/15 bg-transparent px-2 py-1 text-sm dark:border-white/20";
+const tableClass =
+  "w-full text-left text-sm [&_td]:px-4 [&_td]:py-3 [&_td]:align-top [&_th]:px-4 [&_th]:py-2.5 [&_th]:text-xs " +
+  "[&_th]:font-semibold [&_th]:tracking-wide [&_th]:text-muted [&_th]:uppercase [&_thead]:bg-subtle";
+const selectClass = cn(baseSelect, "h-9 w-auto");
+
+const rowClass = "border-t border-line transition-colors hover:bg-subtle/60";
+const linkClass = "font-semibold hover:text-brand-text hover:underline";
+
+const PAYMENT_TONE: Record<string, Tone> = {
+  pending: "warning",
+  paid: "success",
+  expired: "neutral",
+  failed: "danger",
+  refund_required: "danger",
+};
+
+const PAYOUT_TONE: Record<string, Tone> = {
+  pending: "warning",
+  processing: "info",
+  succeeded: "success",
+  failed: "danger",
+  reversed: "danger",
+};
 
 export default function AdminPage() {
   const access = useAdmin();
@@ -46,18 +82,22 @@ export default function AdminPage() {
   if (access !== "admin") return <AccessMessage access={access} />;
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 py-10">
-      <h1 className="mb-6 text-2xl font-semibold">Admin</h1>
-      <nav className="mb-6 flex gap-1 border-b border-black/10 dark:border-white/15" role="tablist">
+    <Page width="xl">
+      <PageHeader title="Admin" description="Balances, orders, payments, payouts and Xendit webhooks." />
+      <nav
+        className="mb-8 flex gap-1 overflow-x-auto rounded-xl border border-line bg-surface p-1 shadow-sm"
+        role="tablist"
+      >
         {TABS.map((t) => (
           <button
             key={t.id}
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => setTab(t.id)}
-            className={`-mb-px border-b-2 px-3 py-2 text-sm ${
-              tab === t.id ? "border-emerald-600 font-medium" : "border-transparent opacity-70 hover:opacity-100"
-            }`}
+            className={cn(
+              "rounded-lg px-4 py-2 text-sm font-semibold whitespace-nowrap transition-colors",
+              tab === t.id ? "bg-brand-soft text-brand-text" : "text-muted hover:bg-subtle hover:text-fg",
+            )}
           >
             {t.label}
           </button>
@@ -68,7 +108,7 @@ export default function AdminPage() {
       {tab === "payments" && <Payments />}
       {tab === "payouts" && <Payouts />}
       {tab === "webhooks" && <Webhooks />}
-    </main>
+    </Page>
   );
 }
 
@@ -79,7 +119,10 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | null; 
     let live = true;
     load()
       .then((data) => live && setState({ data, error: null }))
-      .catch((err) => live && setState({ data: null, error: err instanceof ApiError ? err.message : "Could not reach the API" }));
+      .catch(
+        (err) =>
+          live && setState({ data: null, error: err instanceof ApiError ? err.message : "Could not reach the API" }),
+      );
     return () => {
       live = false;
     };
@@ -89,7 +132,7 @@ function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | null; 
 }
 
 function Loading({ error }: { error: string | null }) {
-  return error ? <p className="text-red-600">{error}</p> : <p className="text-sm opacity-60">Loading…</p>;
+  return error ? <Alert tone="danger">{error}</Alert> : <Spinning />;
 }
 
 function Overview({ onOpen }: { onOpen: (tab: Tab) => void }) {
@@ -97,88 +140,100 @@ function Overview({ onOpen }: { onOpen: (tab: Tab) => void }) {
   if (!data) return <Loading error={error} />;
 
   const attention = [
-    { n: data.attention.refunds_required, text: "payments arrived after the order was cancelled: refund the buyer", tab: "payments" as Tab },
-    { n: data.attention.payments_failed, text: "payments failed (provider error or wrong amount)", tab: "payments" as Tab },
-    { n: data.attention.payouts_failed, text: "payouts failed or were returned; the money is back in the seller's balance", tab: "payouts" as Tab },
+    {
+      n: data.attention.refunds_required,
+      text: "payments arrived after the order was cancelled: refund the buyer",
+      tab: "payments" as Tab,
+    },
+    {
+      n: data.attention.payments_failed,
+      text: "payments failed (provider error or wrong amount)",
+      tab: "payments" as Tab,
+    },
+    {
+      n: data.attention.payouts_failed,
+      text: "payouts failed or were returned; the money is back in the seller's balance",
+      tab: "payouts" as Tab,
+    },
     { n: data.attention.payouts_stuck, text: "payouts still open after a day", tab: "payouts" as Tab },
   ].filter((a) => a.n > 0);
 
   return (
     <div className="space-y-8">
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Tile label="Paid by buyers (GMV)" value={formatRupiah(data.gmv)} />
+        <Stat label="Paid by buyers (GMV)" value={formatRupiah(data.gmv)} emphasis />
         {data.accounts.map((a) => (
-          <Tile key={a.code} label={ACCOUNT_LABEL[a.code] ?? a.code} value={formatRupiah(a.balance)} />
+          <Stat key={a.code} label={ACCOUNT_LABEL[a.code] ?? a.code} value={formatRupiah(a.balance)} />
         ))}
       </dl>
 
-      <p
-        className={`rounded-md px-3 py-2 text-sm ${
-          data.balanced
-            ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
-            : "bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-300"
-        }`}
-      >
+      <Alert tone={data.balanced ? "success" : "danger"}>
         {data.balanced
           ? "The books balance: total debits equal total credits."
           : "The books do not balance. Investigate before moving any money."}
-      </p>
+      </Alert>
 
-      <section>
-        <h2 className="mb-2 font-medium">Needs attention</h2>
+      <Card as="section" className="p-5">
+        <h2 className="mb-3 font-semibold">Needs attention</h2>
         {attention.length === 0 ? (
-          <p className="text-sm opacity-60">Nothing right now.</p>
+          <p className="text-sm text-muted">Nothing right now.</p>
         ) : (
-          <ul className="space-y-1 text-sm">
+          <ul className="space-y-2 text-sm">
             {attention.map((a) => (
               <li key={a.text}>
-                <button onClick={() => onOpen(a.tab)} className="text-left underline">
-                  <span className="font-semibold">{a.n}</span> {a.text}
+                <button
+                  onClick={() => onOpen(a.tab)}
+                  className="flex items-start gap-2 text-left hover:text-brand-text"
+                >
+                  <Badge tone="warning">{a.n}</Badge>
+                  <span className="hover:underline">{a.text}</span>
                 </button>
               </li>
             ))}
           </ul>
         )}
-      </section>
+      </Card>
 
-      <div className="grid gap-8 md:grid-cols-2">
-        <Counts title="Orders" rows={data.orders.map((o) => ({ label: ORDER_STATUS[o.key]?.label ?? o.key, count: o.count }))} />
+      <div className="grid gap-6 md:grid-cols-2">
+        <Counts
+          title="Orders"
+          rows={data.orders.map((o) => ({ label: ORDER_STATUS[o.key]?.label ?? o.key, count: o.count }))}
+        />
         <Counts title="Users" rows={data.users.map((u) => ({ label: u.key, count: u.count }))} />
       </div>
     </div>
   );
 }
 
-function Tile({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-black/10 p-4 dark:border-white/15">
-      <dt className="text-xs opacity-60">{label}</dt>
-      <dd className="mt-1 text-lg font-medium">{value}</dd>
-    </div>
-  );
-}
-
 function Counts({ title, rows }: { title: string; rows: { label: string; count: number }[] }) {
   return (
-    <section>
-      <h2 className="mb-2 font-medium">{title}</h2>
+    <Card as="section" className="overflow-hidden">
+      <h2 className="px-4 pt-4 pb-2 font-semibold">{title}</h2>
       <table className={tableClass}>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.label} className="border-t border-black/10 dark:border-white/15">
-              <td className="capitalize">{r.label}</td>
-              <td className="text-right">{r.count}</td>
+            <tr key={r.label} className={rowClass}>
+              <td className="first-letter:uppercase">{r.label}</td>
+              <td className="text-right font-semibold tabular-nums">{r.count}</td>
             </tr>
           ))}
         </tbody>
       </table>
-    </section>
+    </Card>
   );
 }
 
-function StatusFilter({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: string[] }) {
+function StatusFilter({
+  value,
+  onChange,
+  options,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  options: string[];
+}) {
   return (
-    <label className="mb-4 flex items-center gap-2 text-sm">
+    <label className="mb-4 flex items-center gap-2 text-sm font-medium text-muted">
       Status
       <select value={value} onChange={(e) => onChange(e.target.value)} className={selectClass}>
         <option value="">All</option>
@@ -214,19 +269,19 @@ function Orders() {
           </thead>
           <tbody>
             {data.items.map((o: AdminOrder) => (
-              <tr key={o.id} className="border-t border-black/10 dark:border-white/15">
+              <tr key={o.id} className={rowClass}>
                 <td>
-                  <Link href={`/admin/orders/${o.id}`} className="underline">
+                  <Link href={`/admin/orders/${o.id}`} className={linkClass}>
                     {o.title}
                   </Link>
                 </td>
                 <td>{o.buyer_name}</td>
                 <td>{o.seller_name}</td>
-                <td className="text-right">{formatRupiah(o.amount)}</td>
+                <td className="text-right font-semibold tabular-nums">{formatRupiah(o.amount)}</td>
                 <td>
                   <StatusBadge status={o.status} />
                 </td>
-                <td className="whitespace-nowrap opacity-70">{formatDateTime(o.updated_at)}</td>
+                <td className="whitespace-nowrap text-muted">{formatDateTime(o.updated_at)}</td>
               </tr>
             ))}
           </tbody>
@@ -241,7 +296,11 @@ function Payments() {
   const { data, error } = useLoad(() => adminApi.payments(status), [status]);
   return (
     <section>
-      <StatusFilter value={status} onChange={setStatus} options={["pending", "paid", "expired", "failed", "refund_required"]} />
+      <StatusFilter
+        value={status}
+        onChange={setStatus}
+        options={["pending", "paid", "expired", "failed", "refund_required"]}
+      />
       {!data ? (
         <Loading error={error} />
       ) : (
@@ -258,20 +317,20 @@ function Payments() {
           </thead>
           <tbody>
             {data.items.map((p: AdminPayment) => (
-              <tr key={p.id} className="border-t border-black/10 dark:border-white/15">
+              <tr key={p.id} className={rowClass}>
                 <td>
-                  <Link href={`/admin/orders/${p.order_id}`} className="underline">
+                  <Link href={`/admin/orders/${p.order_id}`} className={linkClass}>
                     {p.order_title}
                   </Link>
                 </td>
-                <td className="text-right">{formatRupiah(p.amount)}</td>
+                <td className="text-right font-semibold tabular-nums">{formatRupiah(p.amount)}</td>
                 <td>
-                  {p.status.replaceAll("_", " ")}
-                  {p.failure_reason && <span className="block text-xs opacity-60">{p.failure_reason}</span>}
+                  <Badge tone={PAYMENT_TONE[p.status] ?? "neutral"}>{p.status.replaceAll("_", " ")}</Badge>
+                  {p.failure_reason && <span className="mt-1 block text-xs text-muted">{p.failure_reason}</span>}
                 </td>
                 <td>{p.payment_method ?? "—"}</td>
                 <td className="font-mono text-xs">{p.provider_ref ?? "—"}</td>
-                <td className="whitespace-nowrap opacity-70">{formatDateTime(p.created_at)}</td>
+                <td className="whitespace-nowrap text-muted">{formatDateTime(p.created_at)}</td>
               </tr>
             ))}
           </tbody>
@@ -286,7 +345,11 @@ function Payouts() {
   const { data, error } = useLoad(() => adminApi.payouts(status), [status]);
   return (
     <section>
-      <StatusFilter value={status} onChange={setStatus} options={["pending", "processing", "succeeded", "failed", "reversed"]} />
+      <StatusFilter
+        value={status}
+        onChange={setStatus}
+        options={["pending", "processing", "succeeded", "failed", "reversed"]}
+      />
       {!data ? (
         <Loading error={error} />
       ) : (
@@ -303,22 +366,22 @@ function Payouts() {
           </thead>
           <tbody>
             {data.items.map((p: AdminPayout) => (
-              <tr key={p.id} className="border-t border-black/10 dark:border-white/15">
+              <tr key={p.id} className={rowClass}>
                 <td>
                   {p.seller_name}
-                  <span className="block text-xs opacity-60">{p.seller_email}</span>
+                  <span className="block text-xs text-muted">{p.seller_email}</span>
                 </td>
-                <td className="text-right">{formatRupiah(p.amount)}</td>
+                <td className="text-right font-semibold tabular-nums">{formatRupiah(p.amount)}</td>
                 <td>
                   {p.channel_code.replace("ID_", "")} {p.account_number}
-                  <span className="block text-xs opacity-60">{p.account_holder_name}</span>
+                  <span className="block text-xs text-muted">{p.account_holder_name}</span>
                 </td>
                 <td>
-                  {p.status}
-                  {p.failure_code && <span className="block text-xs opacity-60">{p.failure_code}</span>}
+                  <Badge tone={PAYOUT_TONE[p.status] ?? "neutral"}>{p.status}</Badge>
+                  {p.failure_code && <span className="mt-1 block text-xs text-muted">{p.failure_code}</span>}
                 </td>
                 <td className="font-mono text-xs">{p.provider_ref ?? "—"}</td>
-                <td className="whitespace-nowrap opacity-70">{formatDateTime(p.created_at)}</td>
+                <td className="whitespace-nowrap text-muted">{formatDateTime(p.created_at)}</td>
               </tr>
             ))}
           </tbody>
@@ -355,8 +418,8 @@ function Webhooks() {
   return (
     <div className="space-y-8">
       <section>
-        <h2 className="mb-1 font-medium">Xendit webhook URLs</h2>
-        <p className="mb-4 text-sm opacity-70">
+        <h2 className="mb-1 font-semibold">Xendit webhook URLs</h2>
+        <p className="mb-4 text-sm text-muted">
           In the Xendit dashboard, open <strong>Settings → Webhooks</strong> (test or live mode, matching the API key),
           paste each URL, and press <strong>Test and save</strong>. The verification token shown there must equal the
           API&apos;s <code>XENDIT_CALLBACK_TOKEN</code>; deliveries with any other token are refused with 401. Without
@@ -367,15 +430,23 @@ function Webhooks() {
           {WEBHOOKS.map((w) => {
             const last = data?.last_webhook[w.kind];
             return (
-              <li key={w.kind} className="rounded-xl border border-black/10 p-4 dark:border-white/15">
+              <li key={w.kind} className="rounded-2xl border border-line bg-surface p-5 shadow-sm">
                 <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="text-sm font-medium">{w.setting}</span>
-                  <span className={`text-xs ${data && !last ? "text-amber-700 dark:text-amber-400" : "opacity-60"}`}>
-                    {!data ? "…" : last ? `Last received ${formatDateTime(last)}` : "No webhook received yet"}
-                  </span>
+                  <span className="text-sm font-semibold">{w.setting}</span>
+                  {!data ? (
+                    <span className="text-xs text-muted">…</span>
+                  ) : last ? (
+                    <Badge tone="success" dot>
+                      Last received {formatDateTime(last)}
+                    </Badge>
+                  ) : (
+                    <Badge tone="warning" dot>
+                      No webhook received yet
+                    </Badge>
+                  )}
                 </div>
                 <CopyField value={w.url} />
-                <p className="mt-2 text-xs opacity-60">{w.why}</p>
+                <p className="mt-2 text-xs text-muted">{w.why}</p>
               </li>
             );
           })}
@@ -383,12 +454,12 @@ function Webhooks() {
       </section>
 
       <section>
-        <h2 className="mb-1 font-medium">Recent notifications</h2>
-        <p className="mb-4 text-sm opacity-70">
+        <h2 className="mb-1 font-semibold">Recent notifications</h2>
+        <p className="mb-4 text-sm text-muted">
           Every status Xendit reported, by webhook or by the API&apos;s own status check. A repeated delivery of the
           same status is stored once. Xendit&apos;s test delivery shows up as an invoice with no order.
         </p>
-        <label className="mb-4 flex items-center gap-2 text-sm">
+        <label className="mb-4 flex items-center gap-2 text-sm font-medium text-muted">
           Source
           <select value={source} onChange={(e) => setSource(e.target.value)} className={selectClass}>
             <option value="">All</option>
@@ -414,15 +485,12 @@ function Webhooks() {
             </thead>
             <tbody>
               {data.items.map((e, i) => (
-                <tr
-                  key={`${e.kind}-${e.reference}-${e.status}-${i}`}
-                  className="border-t border-black/10 dark:border-white/15"
-                >
-                  <td className="whitespace-nowrap opacity-70">{formatDateTime(e.received_at)}</td>
+                <tr key={`${e.kind}-${e.reference}-${e.status}-${i}`} className={rowClass}>
+                  <td className="whitespace-nowrap text-muted">{formatDateTime(e.received_at)}</td>
                   <td className="capitalize">{e.kind}</td>
                   <td className="font-mono text-xs">
                     {e.order_id ? (
-                      <Link href={`/admin/orders/${e.order_id}`} className="underline">
+                      <Link href={`/admin/orders/${e.order_id}`} className={linkClass}>
                         {e.reference}
                       </Link>
                     ) : (
@@ -458,20 +526,21 @@ function CopyField({ value }: { value: string }) {
         readOnly
         value={value}
         onFocus={(e) => e.currentTarget.select()}
-        className="min-w-0 flex-1 rounded-md border border-black/15 bg-transparent px-2 py-1 font-mono text-xs dark:border-white/20"
+        className="h-8 min-w-0 flex-1 rounded-lg border border-line-strong bg-subtle px-3 font-mono text-xs focus:border-brand focus:ring-4 focus:ring-ring focus:outline-none"
         aria-label="Webhook URL"
       />
-      <button onClick={copy} className="rounded-md border border-black/15 px-3 py-1 text-xs dark:border-white/20">
+      <Button variant="secondary" size="sm" onClick={copy}>
+        <CopyIcon size={14} />
         {copied ? "Copied" : "Copy"}
-      </button>
+      </Button>
     </div>
   );
 }
 
 function Table({ empty, children }: { empty: boolean; children: React.ReactNode }) {
-  if (empty) return <p className="text-sm opacity-60">Nothing here.</p>;
+  if (empty) return <EmptyState title="Nothing here" description="Try a different filter." />;
   return (
-    <div className="overflow-x-auto rounded-xl border border-black/10 dark:border-white/15">
+    <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-sm">
       <table className={tableClass}>{children}</table>
     </div>
   );

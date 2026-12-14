@@ -4,15 +4,23 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
-import { Field, FieldError, FormError, SubmitButton, inputClass } from "@/components/form";
+import { Field, FormError, FormField, SubmitButton, inputClass, selectClass } from "@/components/form";
+import { WalletIcon } from "@/components/icons";
 import {
-  ApiError,
-  authApi,
-  walletApi,
-  type LedgerEntry,
-  type PayoutStatus,
-  type WalletDetail,
-} from "@/lib/api";
+  Alert,
+  Badge,
+  ButtonLink,
+  Card,
+  EmptyState,
+  Loading,
+  Page,
+  PageHeader,
+  PageMessage,
+  SectionTitle,
+  Stat,
+  type Tone,
+} from "@/components/ui";
+import { ApiError, authApi, walletApi, type LedgerEntry, type PayoutStatus, type WalletDetail } from "@/lib/api";
 import { formatDateTime, formatRupiah } from "@/lib/format";
 
 type State =
@@ -21,12 +29,12 @@ type State =
   | { kind: "error"; message: string }
   | { kind: "ready"; detail: WalletDetail; entries: LedgerEntry[] };
 
-const PAYOUT_STATUS: Record<PayoutStatus, { label: string; className: string }> = {
-  pending: { label: "Sending", className: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" },
-  processing: { label: "On its way", className: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300" },
-  succeeded: { label: "Arrived", className: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" },
-  failed: { label: "Failed, refunded", className: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300" },
-  reversed: { label: "Returned by bank", className: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300" },
+const PAYOUT_STATUS: Record<PayoutStatus, { label: string; tone: Tone }> = {
+  pending: { label: "Sending", tone: "warning" },
+  processing: { label: "On its way", tone: "info" },
+  succeeded: { label: "Arrived", tone: "success" },
+  failed: { label: "Failed, refunded", tone: "danger" },
+  reversed: { label: "Returned by bank", tone: "danger" },
 };
 
 const ENTRY_LABEL: Record<LedgerEntry["kind"], string> = {
@@ -54,7 +62,7 @@ export default function WalletPage() {
       .then(({ user }) => (user.role === "seller" ? reload() : setState({ kind: "not-seller" })))
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) router.replace("/login");
-        else setState({ kind: "error", message: "Could not load your wallet. Is the API running?" });
+        else setState({ kind: "error", message: "Could not load your wallet. Please try again in a moment." });
       });
   }, [router, reload]);
 
@@ -67,111 +75,116 @@ export default function WalletPage() {
     return () => clearInterval(id);
   }, [inFlight, reload]);
 
-  if (state.kind === "loading") return <main className="p-8 text-sm opacity-60">Loading…</main>;
-  if (state.kind === "error") return <main className="p-8 text-red-600">{state.message}</main>;
+  if (state.kind === "loading")
+    return (
+      <Page width="xl">
+        <Loading />
+      </Page>
+    );
+  if (state.kind === "error") return <PageMessage title="Something went wrong">{state.message}</PageMessage>;
   if (state.kind === "not-seller")
     return (
-      <main className="mx-auto w-full max-w-3xl px-4 py-12">
-        <p>Only seller accounts have a wallet.</p>
-        <Link href="/dashboard" className="text-emerald-700 underline dark:text-emerald-400">
-          Back to dashboard
-        </Link>
-      </main>
+      <Page width="md">
+        <EmptyState
+          icon={<WalletIcon size={20} />}
+          title="Only seller accounts have a wallet"
+          description="Sellers receive the money from completed orders here."
+          action={<ButtonLink href="/dashboard">Back to dashboard</ButtonLink>}
+        />
+      </Page>
     );
 
   const { detail, entries } = state;
   const { wallet } = detail;
 
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 py-10">
-      <h1 className="mb-6 text-2xl font-semibold">Wallet</h1>
+    <Page width="xl">
+      <PageHeader
+        back={{ href: "/dashboard", label: "Dashboard" }}
+        title="Wallet"
+        description="Money from completed orders, and withdrawals to your bank or e-wallet."
+      />
 
-      <dl className="mb-10 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Available to withdraw" value={wallet.available} strong />
-        <Stat label="In escrow" value={wallet.in_escrow} hint="Released when buyers accept your work" />
-        <Stat label="On its way" value={wallet.in_transit} />
-        <Stat label="Paid out" value={wallet.paid_out} />
+      <dl className="mb-10 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Available to withdraw" value={formatRupiah(wallet.available)} emphasis />
+        <Stat label="In escrow" value={formatRupiah(wallet.in_escrow)} hint="Released when buyers accept your work" />
+        <Stat label="On its way" value={formatRupiah(wallet.in_transit)} />
+        <Stat label="Paid out" value={formatRupiah(wallet.paid_out)} />
       </dl>
 
-      <div className="grid gap-10 md:grid-cols-[1fr_22rem]">
+      <div className="grid items-start gap-8 lg:grid-cols-[1fr_24rem]">
         <div className="space-y-10">
           <section>
-            <h2 className="mb-3 font-medium">Withdrawals</h2>
+            <SectionTitle>Withdrawals</SectionTitle>
             {detail.payouts.length === 0 ? (
-              <p className="text-sm opacity-60">No withdrawals yet.</p>
+              <EmptyState title="No withdrawals yet" description="Withdraw your available balance with the form." />
             ) : (
-              <ul className="divide-y divide-black/10 rounded-xl border border-black/10 dark:divide-white/15 dark:border-white/15">
-                {detail.payouts.map((p) => {
-                  const channel = detail.channels.find((c) => c.code === p.channel_code);
-                  const status = PAYOUT_STATUS[p.status];
-                  return (
-                    <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
-                      <div>
-                        <p className="font-medium">{formatRupiah(p.amount)}</p>
-                        <p className="opacity-60">
-                          {channel?.name ?? p.channel_code} {p.account_number} · {p.account_holder_name}
-                        </p>
-                        <p className="text-xs opacity-60">
-                          {formatDateTime(p.created_at)}
-                          {p.failure_code && ` · ${p.failure_code}`}
-                        </p>
-                      </div>
-                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${status.className}`}>
-                        {status.label}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
+              <Card className="overflow-hidden">
+                <ul className="divide-y divide-line">
+                  {detail.payouts.map((p) => {
+                    const channel = detail.channels.find((c) => c.code === p.channel_code);
+                    const status = PAYOUT_STATUS[p.status];
+                    return (
+                      <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-sm">
+                        <div className="min-w-0">
+                          <p className="font-bold tabular-nums">{formatRupiah(p.amount)}</p>
+                          <p className="text-muted">
+                            {channel?.name ?? p.channel_code} {p.account_number} · {p.account_holder_name}
+                          </p>
+                          <p className="text-xs text-faint">
+                            {formatDateTime(p.created_at)}
+                            {p.failure_code && ` · ${p.failure_code}`}
+                          </p>
+                        </div>
+                        <Badge tone={status.tone} dot>
+                          {status.label}
+                        </Badge>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Card>
             )}
           </section>
 
           <section>
-            <h2 className="mb-3 font-medium">History</h2>
+            <SectionTitle>History</SectionTitle>
             {entries.length === 0 ? (
-              <p className="text-sm opacity-60">Money from completed orders shows up here.</p>
+              <EmptyState title="Nothing here yet" description="Money from completed orders shows up here." />
             ) : (
-              <ul className="divide-y divide-black/10 rounded-xl border border-black/10 dark:divide-white/15 dark:border-white/15">
-                {entries.map((e) => (
-                  <li key={e.id} className="flex items-center justify-between gap-4 p-4 text-sm">
-                    <div>
-                      <p className="font-medium">{ENTRY_LABEL[e.kind] ?? e.kind}</p>
-                      <p className="text-xs opacity-60">
-                        {e.order_id ? (
-                          <Link href={`/orders/${e.order_id}`} className="underline">
-                            {e.order_title}
-                          </Link>
-                        ) : null}
-                        {e.order_id ? " · " : ""}
-                        {formatDateTime(e.created_at)}
-                      </p>
-                    </div>
-                    <span className={e.amount > 0 ? "text-emerald-700 dark:text-emerald-400" : ""}>
-                      {e.amount > 0 ? "+" : "−"}
-                      {formatRupiah(Math.abs(e.amount))}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <Card className="overflow-hidden">
+                <ul className="divide-y divide-line">
+                  {entries.map((e) => (
+                    <li key={e.id} className="flex items-center justify-between gap-4 px-5 py-4 text-sm">
+                      <div className="min-w-0">
+                        <p className="font-semibold">{ENTRY_LABEL[e.kind] ?? e.kind}</p>
+                        <p className="truncate text-xs text-muted">
+                          {e.order_id ? (
+                            <Link href={`/orders/${e.order_id}`} className="hover:text-fg hover:underline">
+                              {e.order_title}
+                            </Link>
+                          ) : null}
+                          {e.order_id ? " · " : ""}
+                          {formatDateTime(e.created_at)}
+                        </p>
+                      </div>
+                      <span
+                        className={`font-bold whitespace-nowrap tabular-nums ${e.amount > 0 ? "text-brand-text" : "text-muted"}`}
+                      >
+                        {e.amount > 0 ? "+" : "−"}
+                        {formatRupiah(Math.abs(e.amount))}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
             )}
           </section>
         </div>
 
         <WithdrawForm detail={detail} onDone={reload} />
       </div>
-    </main>
-  );
-}
-
-function Stat({ label, value, hint, strong }: { label: string; value: number; hint?: string; strong?: boolean }) {
-  return (
-    <div className="rounded-xl border border-black/10 p-4 dark:border-white/15">
-      <dt className="text-xs opacity-60">{label}</dt>
-      <dd className={`mt-1 text-lg ${strong ? "font-semibold text-emerald-700 dark:text-emerald-400" : "font-medium"}`}>
-        {formatRupiah(value)}
-      </dd>
-      {hint && <p className="mt-1 text-xs opacity-60">{hint}</p>}
-    </div>
+    </Page>
   );
 }
 
@@ -190,9 +203,9 @@ function WithdrawForm({ detail, onDone }: { detail: WalletDetail; onDone: () => 
 
   if (!detail.enabled) {
     return (
-      <aside className="h-fit rounded-xl border border-black/10 p-5 text-sm dark:border-white/15">
+      <Card as="aside" className="p-5 text-sm text-muted">
         Withdrawals are not available right now.
-      </aside>
+      </Card>
     );
   }
 
@@ -228,36 +241,41 @@ function WithdrawForm({ detail, onDone }: { detail: WalletDetail; onDone: () => 
   }
 
   return (
-    <aside className="h-fit rounded-xl border border-black/10 p-5 dark:border-white/15">
-      <h2 className="mb-4 font-medium">Withdraw</h2>
+    <Card as="aside" className="p-5 sm:p-6 lg:sticky lg:top-24">
+      <h2 className="mb-1 font-semibold">Withdraw</h2>
+      <p className="mb-5 text-sm text-muted">Sent through Xendit, usually within minutes.</p>
       {detail.wallet.available < min ? (
-        <p className="text-sm opacity-70">
-          You can withdraw once your balance reaches {formatRupiah(min)}.
-        </p>
+        <Alert tone="info">You can withdraw once your balance reaches {formatRupiah(min)}.</Alert>
       ) : (
         <form onSubmit={submit}>
           <FormError message={error} />
           {notice && (
-            <p role="status" className="mb-4 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+            <Alert tone="success" className="mb-4">
               {notice}
-            </p>
+            </Alert>
           )}
-          <label className="mb-4 block text-sm">
-            <span className="mb-1 block font-medium">Send to</span>
-            <select value={channelCode} onChange={(e) => setChannelCode(e.target.value)} className={inputClass}>
+          <FormField label="Send to" error={fields.channel_code}>
+            <select value={channelCode} onChange={(e) => setChannelCode(e.target.value)} className={selectClass}>
               <optgroup label="Bank">
-                {detail.channels.filter((c) => c.category === "BANK").map((c) => (
-                  <option key={c.code} value={c.code}>{c.name}</option>
-                ))}
+                {detail.channels
+                  .filter((c) => c.category === "BANK")
+                  .map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name}
+                    </option>
+                  ))}
               </optgroup>
               <optgroup label="E-wallet">
-                {detail.channels.filter((c) => c.category === "EWALLET").map((c) => (
-                  <option key={c.code} value={c.code}>{c.name}</option>
-                ))}
+                {detail.channels
+                  .filter((c) => c.category === "EWALLET")
+                  .map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name}
+                    </option>
+                  ))}
               </optgroup>
             </select>
-            <FieldError message={fields.channel_code} />
-          </label>
+          </FormField>
           <Field
             label={isWallet ? "Phone number" : "Account number"}
             name="account_number"
@@ -275,13 +293,22 @@ function WithdrawForm({ detail, onDone }: { detail: WalletDetail; onDone: () => 
             placeholder="Exactly as registered at the bank"
             error={fields.account_holder_name}
           />
-          <label className="mb-4 block text-sm">
-            <span className="mb-1 flex items-baseline justify-between font-medium">
-              Amount
-              <button type="button" onClick={() => setAmount(String(max))} className="text-xs font-normal text-emerald-700 underline dark:text-emerald-400">
-                Max {formatRupiah(max)}
-              </button>
-            </span>
+          <FormField
+            label={
+              <>
+                Amount
+                <button
+                  type="button"
+                  onClick={() => setAmount(String(max))}
+                  className="text-xs font-semibold text-brand-text hover:underline"
+                >
+                  Use max {formatRupiah(max)}
+                </button>
+              </>
+            }
+            hint={`Minimum ${formatRupiah(min)}.`}
+            error={fields.amount}
+          >
             <input
               type="number"
               inputMode="numeric"
@@ -293,11 +320,10 @@ function WithdrawForm({ detail, onDone }: { detail: WalletDetail; onDone: () => 
               onChange={(e) => setAmount(e.target.value)}
               className={inputClass}
             />
-            <FieldError message={fields.amount} />
-          </label>
+          </FormField>
           <SubmitButton pending={pending}>Withdraw</SubmitButton>
         </form>
       )}
-    </aside>
+    </Card>
   );
 }

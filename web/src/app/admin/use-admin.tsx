@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { Loading, Page, PageMessage } from "@/components/ui";
 import { ApiError, authApi } from "@/lib/api";
 
 export type Access = "checking" | "admin" | "forbidden" | "error";
@@ -24,8 +25,19 @@ export function useAdmin(): Access {
 }
 
 export function AccessMessage({ access }: { access: Access }) {
-  if (access === "checking") return <p className="p-8 text-sm opacity-60">Loading…</p>;
-  if (access === "forbidden") return <p className="p-8">This page is for administrators.</p>;
-  if (access === "error") return <p className="p-8 text-red-600">Could not reach the API. Is it running?</p>;
+  if (access === "checking")
+    return (
+      <Page width="xl">
+        <Loading />
+      </Page>
+    );
+  if (access === "forbidden")
+    return (
+      <PageMessage title="This page is for administrators">
+        Log in with an admin account to see the admin dashboard.
+      </PageMessage>
+    );
+  if (access === "error")
+    return <PageMessage title="Could not reach the API">Please try again in a moment.</PageMessage>;
   return null;
 }

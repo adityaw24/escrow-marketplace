@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
-import { FormError, inputClass } from "@/components/form";
+import { FormError, textareaClass } from "@/components/form";
+import { ChatIcon } from "@/components/icons";
+import { Button, Card } from "@/components/ui";
 import { ApiError, chatApi, type ChatMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 
@@ -93,35 +95,38 @@ export function ChatPanel({ orderId, myId, closed }: { orderId: string; myId: st
   }
 
   return (
-    <section className="mb-8 rounded-xl border border-black/10 dark:border-white/15">
-      <header className="flex items-center justify-between border-b border-black/10 px-4 py-2 dark:border-white/15">
-        <h2 className="font-medium">Messages</h2>
-        <span className="flex items-center gap-1.5 text-xs opacity-70">
+    <Card as="section" className="overflow-hidden">
+      <header className="flex items-center justify-between border-b border-line px-5 py-3">
+        <h2 className="flex items-center gap-2 font-semibold">
+          <ChatIcon size={16} className="text-muted" />
+          Messages
+        </h2>
+        <span className="flex items-center gap-1.5 text-xs font-medium text-muted">
           <span
             className={`size-2 rounded-full ${
-              connection === "live" ? "bg-emerald-500" : connection === "connecting" ? "bg-amber-400" : "bg-zinc-400"
+              connection === "live" ? "bg-emerald-500" : connection === "connecting" ? "bg-amber-400" : "bg-slate-400"
             }`}
           />
           {connection === "live" ? "Live" : connection === "connecting" ? "Connecting…" : "Reconnecting…"}
         </span>
       </header>
 
-      <div className="max-h-80 space-y-3 overflow-y-auto p-4" aria-live="polite">
+      <div className="max-h-96 min-h-40 space-y-3 overflow-y-auto bg-subtle/50 p-5" aria-live="polite">
         {messages.length === 0 ? (
-          <p className="text-sm opacity-60">No messages yet. Questions about the work go here.</p>
+          <p className="py-8 text-center text-sm text-muted">No messages yet. Questions about the work go here.</p>
         ) : (
           messages.map((m) => {
             const mine = m.sender_id === myId;
             return (
               <div key={m.id} className={`flex flex-col ${mine ? "items-end" : "items-start"}`}>
                 <p
-                  className={`max-w-[85%] whitespace-pre-line break-words rounded-2xl px-3 py-2 text-sm ${
-                    mine ? "bg-emerald-600 text-white" : "bg-black/[0.05] dark:bg-white/[0.08]"
+                  className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm leading-relaxed break-words whitespace-pre-line shadow-xs ${
+                    mine ? "rounded-br-md bg-brand text-brand-fg" : "rounded-bl-md border border-line bg-surface"
                   }`}
                 >
                   {m.body}
                 </p>
-                <p className="mt-0.5 text-xs opacity-50">
+                <p className="mt-1 px-1 text-[11px] text-faint">
                   {mine ? "You" : m.sender_name} · {formatDateTime(m.created_at)}
                 </p>
               </div>
@@ -132,13 +137,13 @@ export function ChatPanel({ orderId, myId, closed }: { orderId: string; myId: st
       </div>
 
       {closed ? (
-        <p className="border-t border-black/10 px-4 py-3 text-sm opacity-60 dark:border-white/15">
+        <p className="border-t border-line px-5 py-3 text-sm text-muted">
           This order is cancelled, so its chat is closed.
         </p>
       ) : (
-        <form onSubmit={send} className="border-t border-black/10 p-3 dark:border-white/15">
+        <form onSubmit={send} className="border-t border-line p-3">
           <FormError message={error} />
-          <div className="flex gap-2">
+          <div className="flex items-end gap-2">
             <textarea
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -147,18 +152,14 @@ export function ChatPanel({ orderId, myId, closed }: { orderId: string; myId: st
               maxLength={2000}
               placeholder="Write a message… (Enter to send, Shift+Enter for a new line)"
               aria-label="Message"
-              className={`${inputClass} resize-none`}
+              className={`${textareaClass} resize-none`}
             />
-            <button
-              type="submit"
-              disabled={sending || !draft.trim()}
-              className="self-end rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-            >
+            <Button type="submit" disabled={!draft.trim()} loading={sending}>
               Send
-            </button>
+            </Button>
           </div>
         </form>
       )}
-    </section>
+    </Card>
   );
 }

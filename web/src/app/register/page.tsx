@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 import { AuthCard, Field, FormError, SubmitButton } from "@/components/form";
+import { TextLink } from "@/components/ui";
 import { ApiError, authApi } from "@/lib/api";
 
 export default function RegisterPage() {
@@ -35,13 +35,14 @@ export default function RegisterPage() {
   }
 
   return (
-    <AuthCard title="Create an account">
+    <AuthCard title="Create an account" description="Buy services safely, or sell your own.">
       <form onSubmit={onSubmit}>
         <FormError message={error} />
         <Field label="Name" name="name" autoComplete="name" minLength={2} maxLength={100} required />
         <Field label="Email" name="email" type="email" autoComplete="email" required />
         <Field
-          label="Password (min. 8 characters)"
+          label="Password"
+          hint="At least 8 characters."
           name="password"
           type="password"
           autoComplete="new-password"
@@ -49,22 +50,34 @@ export default function RegisterPage() {
           maxLength={72}
           required
         />
-        <fieldset className="mb-6 text-sm">
-          <legend className="mb-1 font-medium">I want to</legend>
-          <label className="mr-6 inline-flex items-center gap-2">
-            <input type="radio" name="role" value="buyer" defaultChecked /> Buy services
-          </label>
-          <label className="inline-flex items-center gap-2">
-            <input type="radio" name="role" value="seller" /> Sell services
-          </label>
+        <fieldset className="mb-6">
+          <legend className="mb-1.5 text-sm font-medium">I want to</legend>
+          <div className="grid grid-cols-2 gap-3">
+            {[
+              { value: "buyer", title: "Buy services", text: "Hire and pay safely" },
+              { value: "seller", title: "Sell services", text: "Offer work, get paid" },
+            ].map((r) => (
+              <label
+                key={r.value}
+                className="cursor-pointer rounded-xl border border-line-strong p-3 transition-colors has-checked:border-brand has-checked:bg-brand-soft has-focus-visible:ring-4 has-focus-visible:ring-ring"
+              >
+                <input
+                  type="radio"
+                  name="role"
+                  value={r.value}
+                  defaultChecked={r.value === "buyer"}
+                  className="sr-only"
+                />
+                <span className="block text-sm font-semibold">{r.title}</span>
+                <span className="block text-xs text-muted">{r.text}</span>
+              </label>
+            ))}
+          </div>
         </fieldset>
         <SubmitButton pending={pending}>Register</SubmitButton>
       </form>
-      <p className="mt-6 text-sm">
-        Already have an account?{" "}
-        <Link href="/login" className="font-medium text-emerald-700 underline dark:text-emerald-400">
-          Log in
-        </Link>
+      <p className="mt-6 text-center text-sm text-muted">
+        Already have an account? <TextLink href="/login">Log in</TextLink>
       </p>
     </AuthCard>
   );

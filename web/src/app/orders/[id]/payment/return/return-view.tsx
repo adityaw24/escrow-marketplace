@@ -1,9 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { AlertIcon, CheckIcon, ClockIcon } from "@/components/icons";
+import { Button, ButtonLink, Card, Spinner } from "@/components/ui";
 import { ApiError, paymentsApi, type Payment } from "@/lib/api";
 import { formatRupiah } from "@/lib/format";
 
@@ -86,10 +87,10 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
     setRound((r) => r + 1);
   }
 
-  const backLink = (label: string) => (
-    <Link href={orderHref} className="text-sm text-emerald-700 underline dark:text-emerald-400">
+  const backLink = (label: string, variant: "primary" | "secondary" = "secondary") => (
+    <ButtonLink href={orderHref} variant={variant}>
       {label}
-    </Link>
+    </ButtonLink>
   );
 
   switch (phase.kind) {
@@ -102,22 +103,22 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
     case "paid":
       return (
         <Panel title="Payment confirmed" tone="success">
-          <p className="mb-3">
+          <p>
             {formatRupiah(phase.payment.amount)}
             {phase.payment.payment_method && <> via {phase.payment.payment_method}</>} is held in escrow until you
             accept the work. Taking you back to your order…
           </p>
-          {backLink("Go to the order now")}
+          <div>{backLink("Go to the order now", "primary")}</div>
         </Panel>
       );
     case "not_completed":
       return (
         <Panel title="Payment not completed" tone="warning">
-          <p className="mb-3">
+          <p>
             The payment page was closed before the payment went through. No money was taken; you can pay again from the
             order.
           </p>
-          {backLink("Back to the order")}
+          <div>{backLink("Back to the order")}</div>
         </Panel>
       );
     case "closed":
@@ -126,7 +127,7 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
           title={phase.payment.status === "refund_required" ? "Payment will be refunded" : "Payment not completed"}
           tone="warning"
         >
-          <p className="mb-3">
+          <p>
             {phase.payment.status === "expired" &&
               "This payment page expired before it was paid. Start a new payment from the order."}
             {phase.payment.status === "failed" &&
@@ -134,23 +135,18 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
             {phase.payment.status === "refund_required" &&
               "Your payment arrived after the order was cancelled, so it will be refunded."}
           </p>
-          {backLink("Back to the order")}
+          <div>{backLink("Back to the order")}</div>
         </Panel>
       );
     case "waiting":
       return (
-        <Panel title="Waiting for confirmation" tone="neutral">
-          <p className="mb-3">
+        <Panel title="Waiting for confirmation" tone="waiting">
+          <p>
             Xendit has not confirmed the payment yet. Some methods, such as bank transfers, take a few minutes. If you
             paid, the order updates on its own; you do not need to pay again.
           </p>
-          <div className="flex items-center gap-4">
-            <button
-              onClick={checkAgain}
-              className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
-            >
-              Check again
-            </button>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button onClick={checkAgain}>Check again</Button>
             {backLink("Back to the order")}
           </div>
         </Panel>
@@ -158,11 +154,9 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
     case "error":
       return (
         <Panel title="Could not check the payment" tone="warning">
-          <p className="mb-3">{phase.message} If you paid, the order still updates once Xendit confirms it.</p>
-          <div className="flex items-center gap-4">
-            <button onClick={checkAgain} className="text-sm underline">
-              Try again
-            </button>
+          <p>{phase.message} If you paid, the order still updates once Xendit confirms it.</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <Button onClick={checkAgain}>Try again</Button>
             {backLink("Back to the order")}
           </div>
         </Panel>
@@ -171,17 +165,25 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
 }
 
 const TONE = {
-  neutral: "border-black/10 dark:border-white/15",
-  success:
-    "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
-  warning: "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200",
+  neutral: { ring: "bg-subtle text-muted", icon: <Spinner className="size-6" /> },
+  waiting: { ring: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300", icon: <ClockIcon size={26} /> },
+  success: { ring: "bg-brand-soft text-brand-text", icon: <CheckIcon size={26} /> },
+  warning: {
+    ring: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
+    icon: <AlertIcon size={26} />,
+  },
 };
 
 function Panel({ title, tone, children }: { title: string; tone: keyof typeof TONE; children: React.ReactNode }) {
   return (
-    <section className={`rounded-lg border p-6 text-sm ${TONE[tone]}`} aria-live="polite">
-      <h1 className="mb-2 text-lg font-semibold">{title}</h1>
-      {children}
-    </section>
+    <Card as="section" className="p-8 text-center">
+      <div aria-live="polite">
+        <span className={`mx-auto mb-5 grid size-14 place-items-center rounded-full ${TONE[tone].ring}`}>
+          {TONE[tone].icon}
+        </span>
+        <h1 className="mb-2 text-xl font-bold tracking-tight">{title}</h1>
+        <div className="space-y-5 text-sm leading-relaxed text-muted">{children}</div>
+      </div>
+    </Card>
   );
 }

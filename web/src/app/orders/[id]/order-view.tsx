@@ -1,11 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
-import { FormError, inputClass } from "@/components/form";
+import { FormError, FormField, textareaClass } from "@/components/form";
+import { ClockIcon, ShieldIcon } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
+import { Alert, Button, ButtonLink, Card, EmptyState, Loading, PageHeader } from "@/components/ui";
 import { ApiError, ordersApi, type OrderAction, type OrderDetail } from "@/lib/api";
 import { EVENT_LABEL, ORDER_ACTION, formatDateTime, formatRupiah } from "@/lib/format";
 
@@ -25,7 +26,7 @@ export function OrderView({ id }: { id: string }) {
     (err: unknown) => {
       if (err instanceof ApiError && err.status === 401) router.replace("/login");
       else if (err instanceof ApiError && err.status === 404) setLoadError("Order not found.");
-      else setLoadError("Could not load this order. Is the API running?");
+      else setLoadError("Could not load this order. Please try again in a moment.");
     },
     [router],
   );
@@ -57,143 +58,164 @@ export function OrderView({ id }: { id: string }) {
 
   if (loadError)
     return (
-      <p>
-        {loadError}{" "}
-        <Link href="/orders" className="text-emerald-700 underline dark:text-emerald-400">
-          Back to orders
-        </Link>
-      </p>
+      <EmptyState
+        title={loadError}
+        action={
+          <ButtonLink href="/orders" variant="secondary">
+            Back to orders
+          </ButtonLink>
+        }
+      />
     );
-  if (!detail) return <p className="text-sm opacity-60">Loading…</p>;
+  if (!detail) return <Loading />;
 
   const { order, available_actions: actions, events } = detail;
+  const closed = order.status === "completed" || order.status === "cancelled";
 
   return (
-    <div className="grid gap-8 md:grid-cols-[1fr_18rem]">
-      <section>
-        <Link href="/orders" className="mb-4 inline-block text-sm opacity-70 hover:opacity-100">
-          ← All orders
-        </Link>
-        <div className="mb-2">
-          <StatusBadge status={order.status} />
+    <>
+      <PageHeader
+        back={{ href: "/orders", label: "All orders" }}
+        eyebrow={<StatusBadge status={order.status} />}
+        title={order.title}
+        description={`${order.my_role === "buyer" ? "You are the buyer" : "You are the seller"} · ordered ${formatDateTime(order.created_at)}`}
+      />
+
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_22rem]">
+        <div className="min-w-0 space-y-6">
+          {order.requirements && (
+            <Card as="section" className="p-5">
+              <p className="mb-1.5 text-xs font-semibold tracking-wide text-muted uppercase">Buyer requirements</p>
+              <p className="text-sm leading-relaxed whitespace-pre-line">{order.requirements}</p>
+            </Card>
+          )}
+
+          <ChatPanel
+            orderId={order.id}
+            myId={order.my_role === "buyer" ? order.buyer_id : order.seller_id}
+            closed={order.status === "cancelled"}
+          />
+
+          <Card as="section" className="p-5 sm:p-6">
+            <h2 className="mb-5 font-semibold">History</h2>
+            <ol className="relative space-y-5 before:absolute before:top-2 before:bottom-2 before:left-[5px] before:w-px before:bg-line">
+              {events.map((e, i) => (
+                <li key={i} className="relative pl-6">
+                  <span
+                    className={`absolute top-1.5 left-0 size-[11px] rounded-full border-2 border-surface ${
+                      i === events.length - 1 ? "bg-brand" : "bg-line-strong"
+                    }`}
+                  />
+                  <p className="text-sm">
+                    <span className="font-semibold">{e.actor_name}</span> {EVENT_LABEL[e.action] ?? e.action}
+                  </p>
+                  <p className="text-xs text-muted">{formatDateTime(e.created_at)}</p>
+                  {e.note && (
+                    <p className="mt-2 rounded-xl bg-subtle px-3 py-2 text-sm leading-relaxed whitespace-pre-line">
+                      {e.note}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </Card>
         </div>
-        <h1 className="mb-1 text-2xl font-semibold">{order.title}</h1>
-        <p className="mb-6 text-sm opacity-60">
-          {order.my_role === "buyer" ? "You are the buyer" : "You are the seller"} · ordered {formatDateTime(order.created_at)}
-        </p>
 
-        {order.requirements && (
-          <div className="mb-8 rounded-xl border border-black/10 p-4 dark:border-white/15">
-            <p className="mb-1 text-xs font-medium uppercase tracking-wide opacity-60">Buyer requirements</p>
-            <p className="whitespace-pre-line text-sm">{order.requirements}</p>
-          </div>
-        )}
-
-        <ChatPanel
-          orderId={order.id}
-          myId={order.my_role === "buyer" ? order.buyer_id : order.seller_id}
-          closed={order.status === "cancelled"}
-        />
-
-        <h2 className="mb-3 font-medium">History</h2>
-        <ol className="space-y-4 border-l border-black/10 pl-5 dark:border-white/15">
-          {events.map((e, i) => (
-            <li key={i} className="relative">
-              <span className="absolute -left-[1.45rem] top-1.5 size-2 rounded-full bg-emerald-600" />
-              <p className="text-sm">
-                <span className="font-medium">{e.actor_name}</span> {EVENT_LABEL[e.action] ?? e.action}
+        <Card as="aside" className="p-5 sm:p-6 lg:sticky lg:top-24">
+          <p className="text-sm text-muted">Amount</p>
+          <p className="text-3xl font-extrabold tracking-tight tabular-nums">{formatRupiah(order.amount)}</p>
+          <div className="mt-2 mb-5 space-y-1 text-sm text-muted">
+            {order.my_role === "seller" && order.platform_fee > 0 && (
+              <p>
+                You receive{" "}
+                <span className="font-semibold text-fg">{formatRupiah(order.amount - order.platform_fee)}</span> after a{" "}
+                {formatRupiah(order.platform_fee)} platform fee.
               </p>
-              <p className="text-xs opacity-60">{formatDateTime(e.created_at)}</p>
-              {e.note && <p className="mt-1 whitespace-pre-line rounded-md bg-black/[0.03] p-2 text-sm dark:bg-white/[0.05]">{e.note}</p>}
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <aside className="h-fit rounded-xl border border-black/10 p-5 dark:border-white/15">
-        <p className="text-sm opacity-60">Amount</p>
-        <p className="mb-1 text-2xl font-semibold">{formatRupiah(order.amount)}</p>
-        {order.my_role === "seller" && order.platform_fee > 0 && (
-          <p className="text-sm opacity-70">
-            You receive {formatRupiah(order.amount - order.platform_fee)} after a{" "}
-            {formatRupiah(order.platform_fee)} platform fee
-          </p>
-        )}
-        {order.my_role === "buyer" && order.status !== "pending_payment" && order.status !== "cancelled" && (
-          <p className="text-sm opacity-70">
-            {order.status === "completed"
-              ? "Released to the seller."
-              : "Held in escrow until you accept the work."}
-          </p>
-        )}
-        <p className="mb-5 text-sm opacity-70">Delivery within {order.delivery_days} days</p>
-        {order.payment_due_at && (
-          <p className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-            {order.my_role === "buyer" ? "Pay before" : "Cancelled if not paid by"} {formatDateTime(order.payment_due_at)}
-          </p>
-        )}
-        {order.auto_completes_at && (
-          <p className="mb-4 rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-900 dark:bg-violet-950 dark:text-violet-200">
-            {order.my_role === "buyer"
-              ? `Review the delivery by ${formatDateTime(order.auto_completes_at)}. After that it is accepted for you and the seller is paid.`
-              : `Completes automatically on ${formatDateTime(order.auto_completes_at)} if the buyer does not respond.`}
-          </p>
-        )}
-
-        <PaymentPanel order={order} onSettled={load} />
-        <FormError message={actionError} />
-
-        {actions.length === 0 ? (
-          <p className="text-sm opacity-60">
-            {order.status === "completed" || order.status === "cancelled"
-              ? "This order is closed."
-              : "Waiting for the other party."}
-          </p>
-        ) : noteFor ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              run(noteFor, note);
-            }}
-          >
-            <label className="mb-3 block text-sm">
-              <span className="mb-1 block font-medium">{ORDER_ACTION[noteFor].needsNote}</span>
-              <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={4} maxLength={2000} required className={inputClass} />
-            </label>
-            <div className="flex gap-2">
-              <button disabled={pending} className="flex-1 rounded-md bg-emerald-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-60">
-                {pending ? "Sending…" : ORDER_ACTION[noteFor].label}
-              </button>
-              <button type="button" onClick={() => setNoteFor(null)} className="rounded-md border border-black/15 px-3 py-2 text-sm dark:border-white/20">
-                Back
-              </button>
-            </div>
-          </form>
-        ) : (
-          <div className="space-y-2">
-            {actions.map((a) => {
-              const meta = ORDER_ACTION[a];
-              return (
-                <button
-                  key={a}
-                  disabled={pending}
-                  onClick={() => (meta.needsNote ? setNoteFor(a) : run(a))}
-                  className={
-                    meta.danger
-                      ? "w-full rounded-md border border-red-300 px-3 py-2 text-sm text-red-700 disabled:opacity-60 dark:border-red-800 dark:text-red-400"
-                      : "w-full rounded-md bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-                  }
-                >
-                  {meta.label}
-                </button>
-              );
-            })}
+            )}
+            {order.my_role === "buyer" && order.status !== "pending_payment" && order.status !== "cancelled" && (
+              <p className="flex items-center gap-1.5">
+                <ShieldIcon size={14} className="text-brand-text" />
+                {order.status === "completed" ? "Released to the seller." : "Held in escrow until you accept the work."}
+              </p>
+            )}
+            <p className="flex items-center gap-1.5">
+              <ClockIcon size={14} />
+              Delivery within {order.delivery_days} days
+            </p>
           </div>
-        )}
-        {actions.includes("pay") && (
-          <p className="mt-3 text-xs opacity-60">Development mode: payment is simulated until the payment gateway is connected.</p>
-        )}
-      </aside>
-    </div>
+
+          {order.payment_due_at && (
+            <Alert tone="warning" className="mb-4">
+              {order.my_role === "buyer" ? "Pay before" : "Cancelled if not paid by"}{" "}
+              {formatDateTime(order.payment_due_at)}
+            </Alert>
+          )}
+          {order.auto_completes_at && (
+            <Alert tone="info" className="mb-4">
+              {order.my_role === "buyer"
+                ? `Review the delivery by ${formatDateTime(order.auto_completes_at)}. After that it is accepted for you and the seller is paid.`
+                : `Completes automatically on ${formatDateTime(order.auto_completes_at)} if the buyer does not respond.`}
+            </Alert>
+          )}
+
+          <PaymentPanel order={order} onSettled={load} />
+          <FormError message={actionError} />
+
+          {actions.length === 0 ? (
+            <p className="rounded-xl bg-subtle px-4 py-3 text-center text-sm text-muted">
+              {closed ? "This order is closed." : "Waiting for the other party."}
+            </p>
+          ) : noteFor ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                run(noteFor, note);
+              }}
+            >
+              <FormField label={ORDER_ACTION[noteFor].needsNote}>
+                <textarea
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  rows={4}
+                  maxLength={2000}
+                  required
+                  className={textareaClass}
+                />
+              </FormField>
+              <div className="flex gap-2">
+                <Button type="submit" loading={pending} className="flex-1">
+                  {pending ? "Sending…" : ORDER_ACTION[noteFor].label}
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => setNoteFor(null)}>
+                  Back
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-2">
+              {actions.map((a) => {
+                const meta = ORDER_ACTION[a];
+                return (
+                  <Button
+                    key={a}
+                    block
+                    disabled={pending}
+                    variant={meta.danger ? "danger" : "primary"}
+                    onClick={() => (meta.needsNote ? setNoteFor(a) : run(a))}
+                  >
+                    {meta.label}
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+          {actions.includes("pay") && (
+            <p className="mt-3 text-xs text-muted">
+              Development mode: payment is simulated until the payment gateway is connected.
+            </p>
+          )}
+        </Card>
+      </div>
+    </>
   );
 }

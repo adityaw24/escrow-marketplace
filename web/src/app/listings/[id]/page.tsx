@@ -1,23 +1,21 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { CheckIcon, ClockIcon, ShieldIcon } from "@/components/icons";
 import { OrderPanel } from "@/components/order-panel";
+import { Badge, Card, Loading, Page, PageHeader } from "@/components/ui";
 import { categoryLabel, formatRupiah } from "@/lib/format";
 import { getListing } from "@/lib/server-api";
 
 export default function ListingPage({ params }: PageProps<"/listings/[id]">) {
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-10">
-      <Link href="/listings" className="mb-6 inline-block text-sm opacity-70 hover:opacity-100">
-        ← All services
-      </Link>
-      <Suspense fallback={<p className="text-sm opacity-60">Loading…</p>}>
+    <Page width="lg">
+      <Suspense fallback={<Loading />}>
         {params.then(({ id }) => (
           <ListingDetail id={id} />
         ))}
       </Suspense>
-    </main>
+    </Page>
   );
 }
 
@@ -26,21 +24,45 @@ async function ListingDetail({ id }: { id: string }) {
   if (!listing) notFound();
 
   return (
-    <article className="grid gap-8 md:grid-cols-[1fr_16rem]">
-      <div>
-        <span className="text-xs font-medium uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
-          {categoryLabel(listing.category)}
-        </span>
-        <h1 className="mb-2 mt-1 text-3xl font-semibold">{listing.title}</h1>
-        <p className="mb-6 text-sm opacity-70">by {listing.seller_name}</p>
-        <p className="whitespace-pre-line leading-relaxed">{listing.description}</p>
+    <>
+      <PageHeader
+        back={{ href: "/listings", label: "All services" }}
+        eyebrow={<Badge tone="brand">{categoryLabel(listing.category)}</Badge>}
+        title={listing.title}
+        description={
+          <span className="flex items-center gap-2">
+            <span className="grid size-6 place-items-center rounded-full bg-subtle text-xs font-bold">
+              {(listing.seller_name ?? "?").slice(0, 1).toUpperCase()}
+            </span>
+            Offered by <span className="font-semibold text-fg">{listing.seller_name}</span>
+          </span>
+        }
+      />
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_22rem]">
+        <Card as="article" className="p-6 sm:p-8">
+          <h2 className="mb-3 text-sm font-semibold tracking-wide text-muted uppercase">About this service</h2>
+          <p className="leading-relaxed whitespace-pre-line">{listing.description}</p>
+        </Card>
+        <Card as="aside" className="p-6 lg:sticky lg:top-24">
+          <p className="text-sm text-muted">Price</p>
+          <p className="text-3xl font-extrabold tracking-tight tabular-nums">{formatRupiah(listing.price)}</p>
+          <p className="mt-2 mb-6 flex items-center gap-1.5 text-sm text-muted">
+            <ClockIcon size={15} />
+            Delivered in {listing.delivery_days} days
+          </p>
+          <OrderPanel listingId={listing.id} />
+          <ul className="mt-6 space-y-2 border-t border-line pt-5 text-xs text-muted">
+            <li className="flex gap-2">
+              <ShieldIcon size={14} className="mt-px shrink-0 text-brand-text" />
+              Your payment is held in escrow until you accept the work.
+            </li>
+            <li className="flex gap-2">
+              <CheckIcon size={14} className="mt-px shrink-0 text-brand-text" />
+              Ask for revisions before you accept.
+            </li>
+          </ul>
+        </Card>
       </div>
-      <aside className="h-fit rounded-xl border border-black/10 p-5 dark:border-white/15">
-        <p className="text-2xl font-semibold">{formatRupiah(listing.price)}</p>
-        <p className="mb-5 text-sm opacity-70">Delivered in {listing.delivery_days} days</p>
-        <OrderPanel listingId={listing.id} />
-        <p className="mt-3 text-xs opacity-60">Your payment is held in escrow until you accept the work.</p>
-      </aside>
-    </article>
+    </>
   );
 }

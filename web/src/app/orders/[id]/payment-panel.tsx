@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { FormError } from "@/components/form";
+import { LockIcon } from "@/components/icons";
+import { Alert, Button, buttonClass } from "@/components/ui";
 import { ApiError, paymentsApi, type Order, type Payment } from "@/lib/api";
 import { formatDateTime, formatRupiah } from "@/lib/format";
 
@@ -76,51 +78,52 @@ export function PaymentPanel({ order, onSettled }: Props) {
 
   if (payment?.status === "paid")
     return (
-      <p className="mb-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-        Paid {formatRupiah(payment.amount)}
-        {payment.payment_method && <> via {payment.payment_method}</>}
-        {payment.paid_at && <> on {formatDateTime(payment.paid_at)}</>}. The money is held until the buyer accepts the work.
-      </p>
+      <Alert tone="success" title={`Paid ${formatRupiah(payment.amount)}`} className="mb-4">
+        <p>
+          {payment.payment_method && <>Via {payment.payment_method}</>}
+          {payment.paid_at && <> on {formatDateTime(payment.paid_at)}</>}. The money is held until the buyer accepts the
+          work.
+        </p>
+      </Alert>
     );
 
   if (payment?.status === "refund_required")
     return (
-      <p className="mb-4 rounded-md bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+      <Alert tone="warning" className="mb-4">
         A payment arrived after this order was cancelled. It will be refunded.
-      </p>
+      </Alert>
     );
 
   if (order.status !== "pending_payment") return null;
 
   if (order.my_role === "seller")
-    return <p className="mb-4 text-sm opacity-70">Waiting for the buyer to pay. You can start once the payment is confirmed.</p>;
+    return (
+      <p className="mb-4 rounded-xl bg-subtle px-4 py-3 text-sm text-muted">
+        Waiting for the buyer to pay. You can start once the payment is confirmed.
+      </p>
+    );
 
   return (
     <div className="mb-4">
       <FormError message={error} />
       {payment?.status === "pending" && payment.checkout_url ? (
         <>
-          <a
-            href={payment.checkout_url}
-            className="mb-2 block w-full rounded-md bg-emerald-600 px-3 py-2 text-center text-sm font-medium text-white hover:bg-emerald-700"
-          >
+          <a href={payment.checkout_url} className={buttonClass({ block: true, size: "lg" })}>
+            <LockIcon />
             Continue to payment
           </a>
-          <p className="text-xs opacity-60">
+          <p className="mt-2 text-xs leading-relaxed text-muted">
             {payment.expires_at && <>Payment page open until {formatDateTime(payment.expires_at)}. </>}
             This page updates on its own once your payment is confirmed.
           </p>
         </>
       ) : (
         <>
-          <button
-            onClick={pay}
-            disabled={busy}
-            className="mb-2 w-full rounded-md bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
-          >
+          <Button onClick={pay} loading={busy} block size="lg">
+            {!busy && <LockIcon />}
             {busy ? "Opening payment page…" : "Pay with Xendit"}
-          </button>
-          <p className="text-xs opacity-60">
+          </Button>
+          <p className="mt-2 text-xs leading-relaxed text-muted">
             {payment?.status === "expired" && "The previous payment page expired. "}
             {payment?.status === "failed" && "The previous payment attempt did not go through. "}
             QRIS, virtual account, e-wallet or card. Your money is held until you accept the work.

@@ -1,10 +1,22 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { BriefcaseIcon } from "@/components/icons";
 import { ListingForm } from "@/components/listing-form";
+import {
+  Alert,
+  Badge,
+  Button,
+  ButtonLink,
+  Card,
+  EmptyState,
+  Loading,
+  Page,
+  PageHeader,
+  PageMessage,
+} from "@/components/ui";
 import { ApiError, authApi, listingsApi, type Listing } from "@/lib/api";
 import { categoryLabel, formatRupiah } from "@/lib/format";
 
@@ -19,6 +31,7 @@ export default function SellerListingsPage() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const reload = useCallback(async () => {
     const { items } = await listingsApi.mine();
@@ -31,7 +44,7 @@ export default function SellerListingsPage() {
       .then(({ user }) => (user.role === "seller" ? reload() : setState({ kind: "not-seller" })))
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) router.replace("/login");
-        else setState({ kind: "error", message: "Could not load your listings. Is the API running?" });
+        else setState({ kind: "error", message: "Could not load your services. Please try again in a moment." });
       });
   }, [router, reload]);
 
@@ -45,40 +58,66 @@ export default function SellerListingsPage() {
     }
   }
 
-  if (state.kind === "loading") return <main className="p-8 text-sm opacity-60">Loading…</main>;
-  if (state.kind === "error") return <main className="p-8 text-red-600">{state.message}</main>;
+  if (state.kind === "loading")
+    return (
+      <Page width="lg">
+        <Loading />
+      </Page>
+    );
+  if (state.kind === "error") return <PageMessage title="Something went wrong">{state.message}</PageMessage>;
   if (state.kind === "not-seller")
     return (
-      <main className="mx-auto w-full max-w-3xl px-4 py-12">
-        <p>Only seller accounts can offer services.</p>
-        <Link href="/listings" className="text-emerald-700 underline dark:text-emerald-400">
-          Browse services instead
-        </Link>
-      </main>
+      <Page width="md">
+        <EmptyState
+          icon={<BriefcaseIcon size={20} />}
+          title="Only seller accounts can offer services"
+          description="Register a seller account to publish your own services."
+          action={<ButtonLink href="/listings">Browse services instead</ButtonLink>}
+        />
+      </Page>
     );
 
   return (
-    <main className="mx-auto w-full max-w-4xl px-4 py-10">
-      <h1 className="mb-6 text-2xl font-semibold">My services</h1>
+    <Page width="lg">
+      <PageHeader
+        back={{ href: "/dashboard", label: "Dashboard" }}
+        title="My services"
+        description="Buyers see active services in the marketplace. Pause one to hide it for a while."
+        actions={!adding && <Button onClick={() => setAdding(true)}>Add a service</Button>}
+      />
 
-      <section className="mb-10">
-        <h2 className="mb-3 font-medium">Add a new service</h2>
-        <ListingForm submitLabel="Publish service" onSubmit={async (input) => {
-          await listingsApi.create(input);
-          await reload();
-        }} />
-      </section>
+      {adding && (
+        <section className="mb-10">
+          <h2 className="mb-3 font-semibold">New service</h2>
+          <ListingForm
+            submitLabel="Publish service"
+            onCancel={() => setAdding(false)}
+            onSubmit={async (input) => {
+              await listingsApi.create(input);
+              setAdding(false);
+              await reload();
+            }}
+          />
+        </section>
+      )}
 
       {actionError && (
-        <p role="alert" className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
+        <Alert tone="danger" className="mb-4">
           {actionError}
-        </p>
+        </Alert>
       )}
 
       {state.listings.length === 0 ? (
-        <p className="opacity-70">You have no services yet.</p>
+        !adding && (
+          <EmptyState
+            icon={<BriefcaseIcon size={20} />}
+            title="You have no services yet"
+            description="Describe what you offer, set a price and a delivery time."
+            action={<Button onClick={() => setAdding(true)}>Add your first service</Button>}
+          />
+        )
       ) : (
-        <ul className="space-y-4">
+        <ul className="space-y-3">
           {state.listings.map((l) =>
             editingId === l.id ? (
               <li key={l.id}>
@@ -94,49 +133,54 @@ export default function SellerListingsPage() {
                 />
               </li>
             ) : (
-              <li key={l.id} className="flex flex-wrap items-center gap-4 rounded-xl border border-black/10 p-5 dark:border-white/15">
-                <div className="min-w-0 flex-1">
-                  <div className="mb-1 flex items-center gap-2 text-xs">
-                    <span className={l.status === "active" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-700 dark:text-amber-400"}>
-                      ● {l.status === "active" ? "Active" : "Paused"}
-                    </span>
-                    <span className="opacity-60">{categoryLabel(l.category)}</span>
+              <Card as="li" key={l.id} className="flex flex-wrap items-center gap-4 p-5">
+                <div className="min-w-0 flex-1 basis-64">
+                  <div className="mb-1.5 flex flex-wrap items-center gap-2">
+                    <Badge tone={l.status === "active" ? "success" : "warning"} dot>
+                      {l.status === "active" ? "Active" : "Paused"}
+                    </Badge>
+                    <span className="text-xs text-muted">{categoryLabel(l.category)}</span>
                   </div>
-                  <p className="truncate font-medium">{l.title}</p>
-                  <p className="text-sm opacity-70">
-                    {formatRupiah(l.price)} · {l.delivery_days} days
+                  <p className="truncate font-semibold">{l.title}</p>
+                  <p className="mt-0.5 text-sm text-muted">
+                    <span className="font-semibold text-fg tabular-nums">{formatRupiah(l.price)}</span> ·{" "}
+                    {l.delivery_days} days delivery
                   </p>
                 </div>
-                <div className="flex gap-2 text-sm">
+                <div className="flex flex-wrap gap-2">
                   {l.status === "active" && (
-                    <Link href={`/listings/${l.id}`} className="rounded-md border border-black/15 px-3 py-1.5 dark:border-white/20">
+                    <ButtonLink href={`/listings/${l.id}`} variant="ghost" size="sm">
                       View
-                    </Link>
+                    </ButtonLink>
                   )}
-                  <button onClick={() => setEditingId(l.id)} className="rounded-md border border-black/15 px-3 py-1.5 dark:border-white/20">
+                  <Button variant="secondary" size="sm" onClick={() => setEditingId(l.id)}>
                     Edit
-                  </button>
-                  <button
-                    onClick={() => runAction(() => listingsApi.update(l.id, { status: l.status === "active" ? "paused" : "active" }))}
-                    className="rounded-md border border-black/15 px-3 py-1.5 dark:border-white/20"
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      runAction(() => listingsApi.update(l.id, { status: l.status === "active" ? "paused" : "active" }))
+                    }
                   >
                     {l.status === "active" ? "Pause" : "Activate"}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="sm"
                     onClick={() => {
                       if (confirm(`Archive "${l.title}"? Buyers will no longer see it, and this cannot be undone.`))
                         runAction(() => listingsApi.archive(l.id));
                     }}
-                    className="rounded-md border border-red-300 px-3 py-1.5 text-red-700 dark:border-red-800 dark:text-red-400"
                   >
                     Archive
-                  </button>
+                  </Button>
                 </div>
-              </li>
+              </Card>
             ),
           )}
         </ul>
       )}
-    </main>
+    </Page>
   );
 }

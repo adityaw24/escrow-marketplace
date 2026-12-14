@@ -1,21 +1,23 @@
 import Link from "next/link";
+import { Suspense } from "react";
+
+import { ShieldIcon } from "./icons";
+import { NavLinks } from "./nav-links";
 
 export function SiteHeader() {
   return (
-    <header className="border-b border-black/10 dark:border-white/15">
-      <nav className="mx-auto flex w-full max-w-5xl items-center gap-6 px-4 py-3 text-sm">
-        <Link href="/" className="font-semibold">
-          Escrow Marketplace
+    <header className="sticky top-0 z-30 border-b border-line bg-surface/85 backdrop-blur supports-[backdrop-filter]:bg-surface/70">
+      <nav className="mx-auto flex h-16 w-full max-w-6xl items-center gap-1 px-4 sm:gap-2 sm:px-6">
+        <Link href="/" className="mr-auto flex items-center gap-2 font-bold tracking-tight">
+          <span className="grid size-8 place-items-center rounded-lg bg-brand text-brand-fg">
+            <ShieldIcon size={16} />
+          </span>
+          <span className="hidden sm:inline">Escrow Marketplace</span>
         </Link>
-        <Link href="/listings" className="opacity-80 hover:opacity-100">
-          Browse services
-        </Link>
-        <Link href="/orders" className="ml-auto opacity-80 hover:opacity-100">
-          Orders
-        </Link>
-        <Link href="/dashboard" className="opacity-80 hover:opacity-100">
-          Dashboard
-        </Link>
+        {/* The active link depends on the URL, so it renders after the static shell. */}
+        <Suspense fallback={<NavLinks pathname={null} />}>
+          <NavLinks />
+        </Suspense>
       </nav>
     </header>
   );

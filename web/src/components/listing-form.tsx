@@ -2,7 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 
-import { Field, FieldError, FormError, inputClass } from "@/components/form";
+import { Field, FormError, FormField, selectClass, textareaClass } from "@/components/form";
+import { Button, Card } from "@/components/ui";
 import { ApiError, type Category, type Listing, type ListingInput } from "@/lib/api";
 import { CATEGORIES } from "@/lib/format";
 
@@ -47,70 +48,77 @@ export function ListingForm({ initial, submitLabel, onSubmit, onCancel }: Props)
   }
 
   return (
-    <form onSubmit={handleSubmit} className="rounded-xl border border-black/10 p-6 dark:border-white/15">
-      <FormError message={error} />
-      <Field label="Title" name="title" defaultValue={initial?.title} minLength={5} maxLength={120} required error={fields.title} />
-      <label className="mb-4 block text-sm">
-        <span className="mb-1 block font-medium">Description</span>
-        <textarea
-          name="description"
-          defaultValue={initial?.description}
-          minLength={20}
-          maxLength={5000}
-          rows={5}
-          required
-          className={inputClass}
-        />
-        <FieldError message={fields.description} />
-      </label>
-      <div className="grid gap-x-4 sm:grid-cols-3">
-        <label className="mb-4 block text-sm">
-          <span className="mb-1 block font-medium">Category</span>
-          <select name="category" defaultValue={initial?.category ?? "design"} className={inputClass}>
-            {CATEGORIES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-          <FieldError message={fields.category} />
-        </label>
+    <Card className="p-5 sm:p-6">
+      <form onSubmit={handleSubmit}>
+        <FormError message={error} />
         <Field
-          label="Price (Rp)"
-          name="price"
-          type="number"
-          min={10000}
-          max={100000000}
-          step={1000}
-          defaultValue={initial?.price}
+          label="Title"
+          name="title"
+          defaultValue={initial?.title}
+          minLength={5}
+          maxLength={120}
           required
-          error={fields.price}
+          placeholder="e.g. Professional logo design"
+          error={fields.title}
         />
-        <Field
-          label="Delivery (days)"
-          name="delivery_days"
-          type="number"
-          min={1}
-          max={90}
-          defaultValue={initial?.delivery_days ?? 3}
-          required
-          error={fields.delivery_days}
-        />
-      </div>
-      <div className="flex gap-3">
-        <button
-          type="submit"
-          disabled={pending}
-          className="rounded-md bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-700 disabled:opacity-60"
+        <FormField
+          label="Description"
+          hint="What the buyer gets, what you need from them, and how many revisions."
+          error={fields.description}
         >
-          {pending ? "Saving…" : submitLabel}
-        </button>
-        {onCancel && (
-          <button type="button" onClick={onCancel} className="rounded-md border border-black/15 px-4 py-2 dark:border-white/20">
-            Cancel
-          </button>
-        )}
-      </div>
-    </form>
+          <textarea
+            name="description"
+            defaultValue={initial?.description}
+            minLength={20}
+            maxLength={5000}
+            rows={5}
+            required
+            className={textareaClass}
+          />
+        </FormField>
+        <div className="grid gap-x-4 sm:grid-cols-3">
+          <FormField label="Category" error={fields.category}>
+            <select name="category" defaultValue={initial?.category ?? "design"} className={selectClass}>
+              {CATEGORIES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <Field
+            label="Price (Rp)"
+            name="price"
+            type="number"
+            min={10000}
+            max={100000000}
+            step={1000}
+            defaultValue={initial?.price}
+            required
+            error={fields.price}
+          />
+          <Field
+            label="Delivery (days)"
+            name="delivery_days"
+            type="number"
+            min={1}
+            max={90}
+            defaultValue={initial?.delivery_days ?? 3}
+            required
+            error={fields.delivery_days}
+          />
+        </div>
+        <div className="flex gap-2 pt-1">
+          <Button type="submit" loading={pending}>
+            {pending ? "Saving…" : submitLabel}
+          </Button>
+          {onCancel && (
+            <Button type="button" variant="ghost" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
+        </div>
+      </form>
+    </Card>
   );
 }
