@@ -10,6 +10,19 @@ import (
 	"github.com/google/uuid"
 )
 
+type Listing struct {
+	ID           uuid.UUID `json:"id"`
+	SellerID     uuid.UUID `json:"seller_id"`
+	Title        string    `json:"title"`
+	Description  string    `json:"description"`
+	Category     string    `json:"category"`
+	Price        int64     `json:"price"`
+	DeliveryDays int32     `json:"delivery_days"`
+	Status       string    `json:"status"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
 type User struct {
 	ID           uuid.UUID `json:"id"`
 	Email        string    `json:"email"`

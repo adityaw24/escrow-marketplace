@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -44,11 +45,12 @@ export default function DashboardPage() {
         <dt className="opacity-60">Member since</dt>
         <dd>{new Date(user.created_at).toLocaleDateString("id-ID")}</dd>
       </dl>
-      <p className="mt-8 text-sm opacity-60">
-        {user.role === "seller"
-          ? "Next: create your first service listing."
-          : "Next: browse services and place an order."}
-      </p>
+      <Link
+        href={user.role === "seller" ? "/dashboard/listings" : "/listings"}
+        className="mt-8 inline-block rounded-md bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-700"
+      >
+        {user.role === "seller" ? "Manage my services" : "Browse services"}
+      </Link>
     </main>
   );
 }

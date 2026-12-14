@@ -51,7 +51,7 @@ type loginRequest struct {
 func (h *Handler) Register(c *gin.Context) {
 	var req registerRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.BadRequest(c, err.Error())
+		httpx.BindError(c, err)
 		return
 	}
 	user, err := h.svc.Register(c.Request.Context(), RegisterInput(req))
@@ -70,7 +70,7 @@ func (h *Handler) Register(c *gin.Context) {
 func (h *Handler) Login(c *gin.Context) {
 	var req loginRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		httpx.BadRequest(c, err.Error())
+		httpx.BindError(c, err)
 		return
 	}
 	user, token, err := h.svc.Login(c.Request.Context(), req.Email, req.Password)
