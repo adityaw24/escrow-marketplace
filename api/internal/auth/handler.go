@@ -1,0 +1,112 @@
+package auth
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"escrow-marketplace/api/internal/db"
+	"escrow-marketplace/api/internal/httpx"
+)
+
+type Handler struct {
+	svc          *Service
+	tokens       *TokenManager
+	cookieSecure bool
+}
+
+func NewHandler(svc *Service, tokens *TokenManager, cookieSecure bool) *Handler {
+	return &Handler{svc: svc, tokens: tokens, cookieSecure: cookieSecure}
+}
+
+// UserResponse is the public shape of a user: never include password_hash.
+type UserResponse struct {
+	ID        string    `json:"id"`
+	Email     string    `json:"email"`
+	Name      string    `json:"name"`
+	Role      string    `json:"role"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func toUserResponse(u db.User) UserResponse {
+	return UserResponse{ID: u.ID.String(), Email: u.Email, Name: u.Name, Role: u.Role, CreatedAt: u.CreatedAt}
+}
+
+type registerRequest struct {
+	Email    string `json:"email" binding:"required,email,max=254"`
+	Name     string `json:"name" binding:"required,min=2,max=100"`
+	Password string `json:"password" binding:"required,min=8,max=72"`
+	// Admins are never created through public registration.
+	Role string `json:"role" binding:"required,oneof=buyer seller"`
+}
+
+type loginRequest struct {
+	Email    string `json:"email" binding:"required,email"`
+	Password string `json:"password" binding:"required"`
+}
+
+func (h *Handler) Register(c *gin.Context) {
+	var req registerRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.BadRequest(c, err.Error())
+		return
+	}
+	user, err := h.svc.Register(c.Request.Context(), RegisterInput(req))
+	if errors.Is(err, ErrEmailTaken) {
+		httpx.Error(c, http.StatusConflict, "email_taken", err.Error())
+		return
+	}
+	if err != nil {
+		slog.Error("register failed", "err", err)
+		httpx.Internal(c)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"user": toUserResponse(user)})
+}
+
+func (h *Handler) Login(c *gin.Context) {
+	var req loginRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.BadRequest(c, err.Error())
+		return
+	}
+	user, token, err := h.svc.Login(c.Request.Context(), req.Email, req.Password)
+	if errors.Is(err, ErrInvalidCredentials) {
+		httpx.Error(c, http.StatusUnauthorized, "invalid_credentials", err.Error())
+		return
+	}
+	if err != nil {
+		slog.Error("login failed", "err", err)
+		httpx.Internal(c)
+		return
+	}
+	h.setSessionCookie(c, token, int(h.tokens.TTL().Seconds()))
+	c.JSON(http.StatusOK, gin.H{"user": toUserResponse(user)})
+}
+
+func (h *Handler) Logout(c *gin.Context) {
+	h.setSessionCookie(c, "", -1)
+	c.Status(http.StatusNoContent)
+}
+
+func (h *Handler) Me(c *gin.Context) {
+	user, err := h.svc.GetByID(c.Request.Context(), UserID(c))
+	if errors.Is(err, ErrUserNotFound) {
+		httpx.Error(c, http.StatusUnauthorized, "unauthorized", "user no longer exists")
+		return
+	}
+	if err != nil {
+		slog.Error("get current user failed", "err", err)
+		httpx.Internal(c)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"user": toUserResponse(user)})
+}
+
+func (h *Handler) setSessionCookie(c *gin.Context, value string, maxAge int) {
+	c.SetSameSite(http.SameSiteLaxMode)
+	c.SetCookie(CookieName, value, maxAge, "/", "", h.cookieSecure, true)
+}
