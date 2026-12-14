@@ -4,7 +4,7 @@
 
 A service marketplace where a buyer's payment is held in escrow and released to the seller only when the work is accepted.
 
-- **Backend:** Go, Gin, PostgreSQL (pgx + sqlc), goose migrations
+- **Backend:** Go, Gin, PostgreSQL (pgx + sqlc), goose migrations, WebSockets, Xendit (payments and payouts)
 - **Frontend:** Next.js (App Router), TypeScript, Tailwind CSS
 
 ## Architecture
@@ -24,8 +24,6 @@ A service marketplace where a buyer's payment is held in escrow and released to 
 
 ## Status
 
-Phase 1 of 4 is in progress.
-
 - [x] Auth: register, login, logout, current user (argon2id password hashing, JWT in an httpOnly cookie)
 - [x] Service listings: sellers create, edit, pause and archive services; buyers browse and search
 - [x] Orders and the order state machine
@@ -34,6 +32,8 @@ Phase 1 of 4 is in progress.
 - [x] Background job for order deadlines: cancel unpaid orders, accept deliveries the buyer ignores
 - [x] Realtime chat per order over WebSocket, across API instances with Postgres LISTEN/NOTIFY
 - [x] Admin dashboard: totals, the books, orders (with history and chat for disputes), payments and payouts that need a person
+- [x] Production image and deploy config (Fly.io for the API, Vercel for the web app)
+- [ ] Live deployment
 
 ## Run locally
 
@@ -143,28 +143,64 @@ Blocked requests get `429` with `Retry-After`. All limits are environment variab
 
 ## Deploying
 
-Both apps need a custom domain. If the web app stays on `*.vercel.app`, the API cookie becomes a third-party cookie, which browsers increasingly block, and login breaks.
+The API runs on Fly.io as one Docker image; the web app runs on Vercel. Both need a custom domain on the same site, for example `yourdomain.com` (web) and `api.yourdomain.com` (API). If the web app stays on `*.vercel.app`, the API cookie becomes a third-party cookie, which browsers increasingly block, and login breaks.
 
-**API** (for example `api.yourdomain.com` on Fly.io)
+**The image.** `api/Dockerfile` builds a static binary into a distroless, non-root image of about 40 MB. The migrations are embedded in the binary:
+
+| Command | Does |
+| ------- | ---- |
+| `/app/api` | Serves the API (also runs the payment and payout status checks, the order deadline job and the chat hub) |
+| `/app/api migrate` | Applies pending migrations; Fly runs it before each release (`release_command`) |
+| `/app/api promote-admin <email>` | Makes a registered user an admin |
+
+CI builds the image on every pull request.
+
+### 1. Database
+
+Any Postgres 15+ works (Fly Managed Postgres, Neon, Supabase). The connection must support `LISTEN` for the chat: use a direct or session-mode URL, not a transaction-mode pooler.
+
+### 2. API on Fly.io
+
+```bash
+cd api
+fly apps create <your-app-name>          # then put the name in fly.toml
+# edit CORS_ORIGINS and WEB_URL in fly.toml to your web domain
+fly secrets set \
+  DATABASE_URL='postgres://…?sslmode=require' \
+  JWT_SECRET="$(openssl rand -hex 32)" \
+  XENDIT_SECRET_KEY='xnd_production_…' \
+  XENDIT_PAYOUT_SECRET_KEY='xnd_production_…' \
+  XENDIT_CALLBACK_TOKEN='…'
+fly deploy                               # migrates, then starts the new version
+fly certs add api.yourdomain.com         # then add the DNS records it prints
+fly ssh console -C "/app/api promote-admin you@yourdomain.com"   # after registering
+```
+
+`fly.toml` sets `APP_ENV=production`, secure cookies, HSTS, `CLIENT_IP_HEADER=Fly-Client-IP` for rate limits, a `/healthz` check, and keeps one machine always on, because the background work lives in the API. Production refuses to start without a Xendit key, a callback token, or a 32-character JWT secret.
 
 | Variable | Value |
 | -------- | ----- |
-| `APP_ENV` | `production` (also disables simulated payments) |
-| `CORS_ORIGINS` | `https://yourdomain.com` |
-| `COOKIE_SECURE` | `true` |
-| `HSTS` | `true` |
-| `CLIENT_IP_HEADER` | `Fly-Client-IP` on Fly.io |
-| `WEB_URL` | `https://yourdomain.com` (where Xendit sends the buyer back) |
-| `DATABASE_URL`, `JWT_SECRET`, `XENDIT_SECRET_KEY`, `XENDIT_CALLBACK_TOKEN` | secrets. Production refuses to start without a Xendit key |
+| `CORS_ORIGINS` | `https://yourdomain.com`: the only origin allowed to call the API with cookies or open chat sockets |
+| `WEB_URL` | `https://yourdomain.com`: where Xendit sends the buyer back |
+| `DATABASE_URL`, `JWT_SECRET`, `XENDIT_SECRET_KEY`, `XENDIT_CALLBACK_TOKEN` | secrets |
 | `XENDIT_PAYOUT_SECRET_KEY` | secret: a separate key with the money-out permission. Without it, withdrawals are unavailable |
 | `PLATFORM_FEE_BPS`, `MIN_PAYOUT` | platform fee in basis points (default `500` = 5%), smallest withdrawal (default `10000`) |
+| `ORDER_PAYMENT_WINDOW`, `AUTO_ACCEPT_AFTER` | order deadlines (default `25h` and `72h`) |
 
-**Web** (for example `yourdomain.com` on Vercel)
+### 3. Web on Vercel
+
+Import the repository, set **Root Directory** to `web`, and add:
 
 | Variable | Value |
 | -------- | ----- |
-| `NEXT_PUBLIC_API_URL` | `https://api.yourdomain.com`. It is inlined at build time, so rebuild after changing it |
+| `NEXT_PUBLIC_API_URL` | `https://api.yourdomain.com`. It is inlined at build time, so redeploy after changing it |
 | `API_URL` | optional private address for Server Components |
+
+Then add `yourdomain.com` under **Domains**.
+
+### 4. Xendit webhooks
+
+In the Xendit dashboard (live mode), set **Invoices paid** to `https://api.yourdomain.com/api/webhooks/xendit/invoice` and **Payouts** to `https://api.yourdomain.com/api/webhooks/xendit/payout`. Use live keys only in Fly secrets, never in files or chat.
 
 ## Payments (Xendit)
 

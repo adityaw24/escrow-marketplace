@@ -1,0 +1,6 @@
+# Never send secrets into the build context.
+.env
+.env.*
+!.env.example
+bin/
+*.test
