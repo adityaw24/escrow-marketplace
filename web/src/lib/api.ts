@@ -157,6 +157,25 @@ export const paymentsApi = {
   checkout: (orderId: string) => apiFetch<{ payment: Payment }>(`/orders/${orderId}/payment`, { method: "POST" }),
 };
 
+export type ChatMessage = {
+  id: number;
+  order_id: string;
+  sender_id: string;
+  sender_name: string;
+  body: string;
+  created_at: string;
+};
+
+export const chatApi = {
+  list: (orderId: string, after = 0) =>
+    apiFetch<{ items: ChatMessage[] }>(`/orders/${orderId}/messages?after=${after}`),
+  send: (orderId: string, body: string) =>
+    apiFetch<{ id: number }>(`/orders/${orderId}/messages`, { method: "POST", body: JSON.stringify({ body }) }),
+  /** WebSocket URL for the live stream; the session cookie goes with the handshake. */
+  streamUrl: (orderId: string, after: number) =>
+    `${API_URL.replace(/^http/, "ws")}/api/v1/orders/${orderId}/messages/ws?after=${after}`,
+};
+
 export type Wallet = {
   /** Can be withdrawn now. */
   available: number;

@@ -76,6 +76,14 @@ type OrderEvent struct {
 	CreatedAt  time.Time  `json:"created_at"`
 }
 
+type OrderMessage struct {
+	ID        int64     `json:"id"`
+	OrderID   uuid.UUID `json:"order_id"`
+	SenderID  uuid.UUID `json:"sender_id"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Payment struct {
 	ID            uuid.UUID  `json:"id"`
 	OrderID       uuid.UUID  `json:"order_id"`

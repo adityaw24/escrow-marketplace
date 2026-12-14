@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { ApiError, ordersApi, type OrderAction, type OrderDetail } from "@/lib/api";
 import { EVENT_LABEL, ORDER_ACTION, formatDateTime, formatRupiah } from "@/lib/format";
 
+import { ChatPanel } from "./chat-panel";
 import { PaymentPanel } from "./payment-panel";
 
 export function OrderView({ id }: { id: string }) {
@@ -87,6 +88,12 @@ export function OrderView({ id }: { id: string }) {
             <p className="whitespace-pre-line text-sm">{order.requirements}</p>
           </div>
         )}
+
+        <ChatPanel
+          orderId={order.id}
+          myId={order.my_role === "buyer" ? order.buyer_id : order.seller_id}
+          closed={order.status === "cancelled"}
+        />
 
         <h2 className="mb-3 font-medium">History</h2>
         <ol className="space-y-4 border-l border-black/10 pl-5 dark:border-white/15">
