@@ -19,8 +19,12 @@ kill_timeout = "15s" # the API drains requests for up to 10s on shutdown
   CLIENT_IP_HEADER = "Fly-Client-IP"
   COOKIE_SECURE = "true"
   HSTS = "true"
-  CORS_ORIGINS = "https://yourdomain.com"
-  WEB_URL = "https://yourdomain.com"
+  # No custom domain yet: the web app is on *.vercel.app, so the session
+  # cookie must be cross-site. With a domain, point these at it and remove
+  # COOKIE_CROSS_SITE.
+  CORS_ORIGINS = "https://escrow-marketplace-pi.vercel.app"
+  WEB_URL = "https://escrow-marketplace-pi.vercel.app"
+  COOKIE_CROSS_SITE = "true"
 
 [http_service]
   internal_port = 8080
