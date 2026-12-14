@@ -17,6 +17,7 @@ import (
 	"escrow-marketplace/api/internal/db"
 	"escrow-marketplace/api/internal/httpx"
 	"escrow-marketplace/api/internal/listing"
+	"escrow-marketplace/api/internal/mail"
 	"escrow-marketplace/api/internal/middleware"
 	"escrow-marketplace/api/internal/order"
 	"escrow-marketplace/api/internal/payment"
@@ -27,6 +28,7 @@ type options struct {
 	payments payment.Provider
 	payouts  payout.Provider
 	chatHub  *chat.Hub
+	mailer   mail.Sender
 }
 
 type Option func(*options)
@@ -47,6 +49,12 @@ func WithChatHub(h *chat.Hub) Option {
 // are simulated in development and unavailable elsewhere.
 func WithPayoutProvider(p payout.Provider) Option {
 	return func(o *options) { o.payouts = p }
+}
+
+// WithMailer sends email, such as verification links, through m. Without
+// it, emails are written to the log.
+func WithMailer(m mail.Sender) Option {
+	return func(o *options) { o.mailer = m }
 }
 
 func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engine {
@@ -90,7 +98,10 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 
 	queries := db.New(pool)
 	tokens := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
-	authHandler := auth.NewHandler(auth.NewService(queries, tokens), tokens,
+	authService := auth.NewService(queries, tokens, auth.Verification{
+		Mailer: o.mailer, WebURL: cfg.WebURL, TTL: cfg.EmailVerificationTTL,
+	})
+	authHandler := auth.NewHandler(authService, tokens,
 		auth.CookieOptions{Secure: cfg.CookieSecure, CrossSite: cfg.CookieCrossSite})
 	listingHandler := listing.NewHandler(listing.NewService(queries))
 	simulatePayments := cfg.AppEnv == "development" && o.payments == nil
@@ -128,11 +139,15 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 		middleware.MaxBodySize(maxBody),
 	)
 	{
-		// A stricter limit on login and registration slows down password guessing.
+		// A stricter limit on login and registration slows down password
+		// guessing, and on resending limits the email the API can be made to send.
 		a := v1.Group("/auth")
 		guarded := middleware.RateLimit(authLimit, "too many login or registration attempts, try again later")
 		a.POST("/register", guarded, authHandler.Register)
 		a.POST("/login", guarded, authHandler.Login)
+		a.POST("/resend-verification", guarded, authHandler.ResendVerification)
+		// Link tokens are 256 random bits: guessing is not a concern here.
+		a.POST("/verify-email", authHandler.VerifyEmail)
 		a.POST("/logout", authHandler.Logout)
 
 		v1.GET("/listings", listingHandler.Search)

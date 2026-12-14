@@ -67,6 +67,19 @@ type Config struct {
 	AutoAcceptAfter    time.Duration `env:"AUTO_ACCEPT_AFTER" envDefault:"72h"`
 	JobsEvery          time.Duration `env:"JOBS_EVERY" envDefault:"1m"`
 
+	// Email, for verification links. Gmail: SMTP_HOST=smtp.gmail.com,
+	// SMTP_PORT=587, SMTP_USERNAME the address, SMTP_PASSWORD an app password
+	// (Google Account > Security > App passwords, needs 2-Step Verification).
+	// Without SMTP_HOST, emails are written to the log (development only).
+	SMTPHost     string `env:"SMTP_HOST"`
+	SMTPPort     int    `env:"SMTP_PORT" envDefault:"587"`
+	SMTPUsername string `env:"SMTP_USERNAME"`
+	SMTPPassword string `env:"SMTP_PASSWORD"`
+	// The sender, such as "Escrow Marketplace <you@gmail.com>". Defaults to SMTP_USERNAME.
+	MailFrom string `env:"MAIL_FROM"`
+	// How long an email verification link works.
+	EmailVerificationTTL time.Duration `env:"EMAIL_VERIFICATION_TTL" envDefault:"24h"`
+
 	// Chat messages a user may send per minute (with a burst of ChatBurst). 0 turns the limit off.
 	ChatMessagesPerMinute float64 `env:"CHAT_MESSAGES_PER_MINUTE" envDefault:"30"`
 	ChatBurst             int     `env:"CHAT_BURST" envDefault:"10"`
@@ -86,6 +99,9 @@ func (c Config) PaymentsEnabled() bool { return c.XenditSecretKey != "" }
 
 // PayoutsEnabled reports whether real payouts through Xendit are configured.
 func (c Config) PayoutsEnabled() bool { return c.XenditPayoutSecretKey != "" }
+
+// MailEnabled reports whether email is sent through SMTP.
+func (c Config) MailEnabled() bool { return c.SMTPHost != "" }
 
 // Load reads .env (if present) and then the process environment.
 func Load() (Config, error) {
@@ -115,6 +131,21 @@ func Load() (Config, error) {
 	}
 	if cfg.MinPayout < 1 {
 		return cfg, errors.New("MIN_PAYOUT must be at least 1")
+	}
+	if cfg.MailFrom == "" {
+		cfg.MailFrom = cfg.SMTPUsername
+	}
+	if cfg.SMTPHost != "" && cfg.MailFrom == "" {
+		return cfg, errors.New("MAIL_FROM or SMTP_USERNAME is required with SMTP_HOST")
+	}
+	if cfg.SMTPUsername != "" && cfg.SMTPPassword == "" {
+		return cfg, errors.New("SMTP_PASSWORD is required with SMTP_USERNAME")
+	}
+	if cfg.EmailVerificationTTL < time.Minute {
+		return cfg, errors.New("EMAIL_VERIFICATION_TTL must be at least 1m")
+	}
+	if cfg.SMTPHost == "" && cfg.AppEnv == "production" {
+		return cfg, errors.New("SMTP_HOST is required in production, or new users cannot verify their email")
 	}
 	if cfg.XenditSecretKey == "" && cfg.AppEnv == "production" {
 		return cfg, errors.New("XENDIT_SECRET_KEY is required in production")

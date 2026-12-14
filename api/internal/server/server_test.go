@@ -26,6 +26,8 @@ import (
 var (
 	router *gin.Engine
 	pool   *pgxpool.Pool
+	// mailbox receives the email the package router sends.
+	mailbox = &fakeMailer{}
 )
 
 // fresh empties every table so each test starts from a known state.
@@ -57,7 +59,7 @@ func TestMain(m *testing.M) {
 		JWTSecret:   "integration-test-secret-at-least-32-chars",
 		JWTTTL:      time.Hour,
 		CORSOrigins: []string{"http://localhost:3001"},
-	}, pool)
+	}, pool, server.WithMailer(mailbox))
 	code := m.Run()
 	pool.Close()
 	os.Exit(code)
@@ -109,6 +111,11 @@ func signUp(t *testing.T, email, role string) client {
 	creds := map[string]any{"email": email, "name": "Test " + role, "password": "password123", "role": role}
 	if code, body := anon.do("POST", "/api/v1/auth/register", creds); code != http.StatusCreated {
 		t.Fatalf("register %s: %d %v", email, code, body)
+	}
+	// Tests other than the verification ones start from a confirmed address.
+	if _, err := pool.Exec(context.Background(),
+		`UPDATE users SET email_verified_at = now() WHERE email = $1`, email); err != nil {
+		t.Fatal(err)
 	}
 	req := httptest.NewRequest("POST", "/api/v1/auth/login",
 		bytes.NewBufferString(`{"email":"`+email+`","password":"password123"}`))

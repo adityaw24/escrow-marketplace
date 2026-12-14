@@ -55,6 +55,14 @@ type registerRequest struct {
 	Role string `json:"role" binding:"required,oneof=buyer seller"`
 }
 
+type verifyEmailRequest struct {
+	Token string `json:"token" binding:"required,max=100"`
+}
+
+type resendVerificationRequest struct {
+	Email string `json:"email" binding:"required,email,max=254"`
+}
+
 type loginRequest struct {
 	Email    string `json:"email" binding:"required,email"`
 	Password string `json:"password" binding:"required"`
@@ -90,6 +98,10 @@ func (h *Handler) Login(c *gin.Context) {
 		httpx.Error(c, http.StatusUnauthorized, "invalid_credentials", err.Error())
 		return
 	}
+	if errors.Is(err, ErrEmailNotVerified) {
+		httpx.Error(c, http.StatusForbidden, "email_not_verified", err.Error())
+		return
+	}
 	if err != nil {
 		slog.Error("login failed", "err", err)
 		httpx.Internal(c)
@@ -97,6 +109,45 @@ func (h *Handler) Login(c *gin.Context) {
 	}
 	h.setSessionCookie(c, token, int(h.tokens.TTL().Seconds()))
 	c.JSON(http.StatusOK, gin.H{"user": toUserResponse(user)})
+}
+
+// VerifyEmail confirms an address from the emailed link and logs the user in.
+func (h *Handler) VerifyEmail(c *gin.Context) {
+	var req verifyEmailRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.BindError(c, err)
+		return
+	}
+	user, token, err := h.svc.VerifyEmail(c.Request.Context(), req.Token)
+	if errors.Is(err, ErrInvalidLink) {
+		httpx.Error(c, http.StatusBadRequest, "invalid_token", err.Error())
+		return
+	}
+	if err != nil {
+		slog.Error("verify email failed", "err", err)
+		httpx.Internal(c)
+		return
+	}
+	h.setSessionCookie(c, token, int(h.tokens.TTL().Seconds()))
+	c.JSON(http.StatusOK, gin.H{"user": toUserResponse(user)})
+}
+
+// ResendVerification answers 202 whether or not a link was sent, so it does
+// not reveal which addresses have accounts.
+func (h *Handler) ResendVerification(c *gin.Context) {
+	var req resendVerificationRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		httpx.BindError(c, err)
+		return
+	}
+	if err := h.svc.ResendVerification(c.Request.Context(), req.Email); err != nil {
+		slog.Error("resend verification failed", "err", err)
+		httpx.Internal(c)
+		return
+	}
+	c.JSON(http.StatusAccepted, gin.H{
+		"message": "If this address has an account waiting for confirmation, a new link is on its way.",
+	})
 }
 
 func (h *Handler) Logout(c *gin.Context) {

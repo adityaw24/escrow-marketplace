@@ -22,6 +22,7 @@ import (
 	"escrow-marketplace/api/internal/config"
 	"escrow-marketplace/api/internal/db"
 	"escrow-marketplace/api/internal/jobs"
+	"escrow-marketplace/api/internal/mail"
 	"escrow-marketplace/api/internal/payment"
 	"escrow-marketplace/api/internal/payout"
 	"escrow-marketplace/api/internal/server"
@@ -145,6 +146,19 @@ func serve() error {
 		slog.Info("payments enabled", "provider", "xendit")
 	} else {
 		slog.Warn("XENDIT_SECRET_KEY not set: payments are simulated (development only)")
+	}
+	if cfg.MailEnabled() {
+		mailer, err := mail.NewSMTP(mail.SMTPConfig{
+			Host: cfg.SMTPHost, Port: cfg.SMTPPort,
+			Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, From: cfg.MailFrom,
+		})
+		if err != nil {
+			return err
+		}
+		opts = append(opts, server.WithMailer(mailer))
+		slog.Info("email enabled", "smtp_host", cfg.SMTPHost)
+	} else {
+		slog.Warn("SMTP_HOST not set: emails are written to the log (development only)")
 	}
 	if cfg.PayoutsEnabled() {
 		xendit := payout.NewXendit(cfg.XenditPayoutSecretKey, cfg.XenditBaseURL)

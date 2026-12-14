@@ -40,6 +40,7 @@ A service marketplace where a buyer's payment is held in escrow and released to 
 ## Status
 
 - [x] Auth: register, login, logout, current user (argon2id password hashing, JWT in an httpOnly cookie)
+- [x] Email verification: new accounts confirm their address through a one-time link (Gmail SMTP) before they can log in
 - [x] Service listings: sellers create, edit, pause and archive services; buyers browse and search
 - [x] Orders and the order state machine
 - [x] Payments with Xendit: hosted invoice page, verified and idempotent webhooks, status checks for missed webhooks
@@ -70,13 +71,17 @@ make web                           # Next.js on :3001
 
 Open **http://localhost:3001**. The browser calls the API on http://localhost:8080 (`NEXT_PUBLIC_API_URL`).
 
+New accounts must confirm their email before logging in. Locally, without `SMTP_HOST`, the API writes the email to its log instead of sending it: open the `/verify-email?token=…` link from the `email not sent` log line. To send real email, set the `SMTP_*` variables in `api/.env` (see [Email verification](#email-verification)).
+
 ## API
 
 | Method | Path                    | Auth | Description                     |
 | ------ | ----------------------- | ---- | ------------------------------- |
 | GET    | `/healthz`              | no   | API and database health         |
 | POST   | `/api/v1/auth/register` | no   | Create a buyer or seller        |
-| POST   | `/api/v1/auth/login`    | no   | Sets the `access_token` cookie  |
+| POST   | `/api/v1/auth/login`    | no   | Sets the `access_token` cookie; `403 email_not_verified` until the email is confirmed |
+| POST   | `/api/v1/auth/verify-email` | no | Confirms the email with the link's `token`, then logs in like `login` |
+| POST   | `/api/v1/auth/resend-verification` | no | Emails a new link; always `202`, so it reveals nothing about accounts |
 | POST   | `/api/v1/auth/logout`   | no   | Clears the cookie               |
 | GET    | `/api/v1/me`            | yes  | Current user                    |
 | GET    | `/api/v1/listings`      | no   | Search active listings: `q`, `category`, `page`, `page_size` |
@@ -149,7 +154,7 @@ Middleware in `api/internal/middleware` runs on every API request.
 | Policy | Default | Why |
 | ------ | ------- | --- |
 | Rate limit on `/api/v1/*`, per client IP | 20 requests/s, burst 40 | Protects the API from floods |
-| Rate limit on login and register, per client IP | 5 per minute | Slows down password guessing |
+| Rate limit on login, register and resending verification, per client IP | 5 per minute | Slows down password guessing and email flooding |
 | Request body limit | 1 MiB | Rejects oversized bodies, chunked ones included |
 | `X-Request-ID` | Kept if well-formed, otherwise generated | Returned to the client and written to every log line |
 | Security headers | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`; HSTS when `HSTS=true` | Safer defaults |
@@ -189,13 +194,16 @@ fly secrets set \
   JWT_SECRET="$(openssl rand -hex 32)" \
   XENDIT_SECRET_KEY='xnd_production_…' \
   XENDIT_PAYOUT_SECRET_KEY='xnd_production_…' \
-  XENDIT_CALLBACK_TOKEN='…'
+  XENDIT_CALLBACK_TOKEN='…' \
+  SMTP_USERNAME='you@gmail.com' \
+  SMTP_PASSWORD='<16-character app password>' \
+  MAIL_FROM='Escrow Marketplace <you@gmail.com>'
 fly deploy                               # migrates, then starts the new version
 fly certs add api.yourdomain.com         # then add the DNS records it prints
 fly ssh console -C "/app/api promote-admin you@yourdomain.com"   # after registering
 ```
 
-`fly.toml` sets `APP_ENV=production`, secure cookies, HSTS, `CLIENT_IP_HEADER=Fly-Client-IP` for rate limits, a `/healthz` check, and keeps one machine always on, because the background work lives in the API. Production refuses to start without a Xendit key, a callback token, or a 32-character JWT secret.
+`fly.toml` sets `APP_ENV=production`, secure cookies, HSTS, `CLIENT_IP_HEADER=Fly-Client-IP` for rate limits, a `/healthz` check, and keeps one machine always on, because the background work lives in the API. Production refuses to start without a Xendit key, a callback token, SMTP settings, or a 32-character JWT secret.
 
 | Variable | Value |
 | -------- | ----- |
@@ -203,6 +211,8 @@ fly ssh console -C "/app/api promote-admin you@yourdomain.com"   # after registe
 | `WEB_URL` | `https://yourdomain.com`: where Xendit sends the buyer back |
 | `DATABASE_URL`, `JWT_SECRET`, `XENDIT_SECRET_KEY`, `XENDIT_CALLBACK_TOKEN` | secrets |
 | `XENDIT_PAYOUT_SECRET_KEY` | secret: a separate key with the money-out permission. Without it, withdrawals are unavailable |
+| `SMTP_HOST`, `SMTP_PORT` | in `fly.toml`: `smtp.gmail.com`, `587` |
+| `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | secrets: the Gmail address, its app password, and the sender shown to users |
 | `PLATFORM_FEE_BPS`, `MIN_PAYOUT` | platform fee in basis points (default `500` = 5%), smallest withdrawal (default `10000`) |
 | `ORDER_PAYMENT_WINDOW`, `AUTO_ACCEPT_AFTER` | order deadlines (default `25h` and `72h`) |
 
@@ -253,6 +263,24 @@ order: pending_payment ──pay──▶ paid  ◀── webhook (x-callback-to
 4. Restart the API. The order page now shows **Pay with Xendit**, and Xendit's test payment page can simulate a payment.
 
 Locally, Xendit cannot reach `localhost`. The return page confirms a payment as soon as you come back from Xendit, and the status check picks up the rest within about a minute. To receive webhooks locally, expose the API with a tunnel (for example `cloudflared tunnel --url http://localhost:8080`) and use that URL in the dashboard.
+
+## Email verification
+
+Registration creates the account and emails a link to `WEB_URL/verify-email?token=…`. Until it is opened, login answers `403 email_not_verified` (only after a correct password, so strangers learn nothing), and the web app offers to resend the link.
+
+- The token is 32 random bytes. Only its SHA-256 hash is stored (`email_verification_tokens`), so a database leak does not expose working links.
+- A link works once and expires after `EMAIL_VERIFICATION_TTL` (default `24h`). Sending a new link replaces the old ones.
+- Opening the link shows a **Confirm my email** button rather than confirming on load, so mail scanners that open links cannot use up the token. Confirming logs the user in.
+- `resend-verification` always answers `202`. It sends nothing for unknown or already verified addresses, or within a minute of the last link.
+- Accounts that existed before this feature were marked verified by the migration.
+
+### Set up Gmail SMTP
+
+1. Use a dedicated Gmail account for the app if you can. Turn on **2-Step Verification** (Google Account → Security).
+2. Create an **app password**: Google Account → Security → App passwords (or https://myaccount.google.com/apppasswords). Copy the 16 characters.
+3. Locally, put them in `api/.env`: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USERNAME=<the address>`, `SMTP_PASSWORD=<the app password>`. On Fly.io, set the last two (and `MAIL_FROM`) with `fly secrets set`.
+
+The API only sends over TLS (STARTTLS on 587, or TLS from the start on 465). Gmail sends at most about 500 emails a day from a personal account, and only from the account's own address or a verified alias.
 
 ## Admin dashboard
 
@@ -340,10 +368,11 @@ api/
   internal/db/        generated by sqlc (do not edit)
   internal/middleware/ rate limits, body limit, request IDs, security headers
   internal/httpx/     JSON error helpers
+  internal/mail/      email over SMTP (Gmail), or to the log in development
   migrations/         goose SQL migrations
   queries/            SQL used by sqlc
 web/
-  src/app/            pages: /, /login, /register, /dashboard, /dashboard/listings,
+  src/app/            pages: /, /login, /register, /verify-email, /dashboard, /dashboard/listings,
                       /listings (search), /listings/[id] (server-rendered for SEO),
                       /orders, /orders/[id], /dashboard/wallet, /admin, /admin/orders/[id]
   src/lib/api.ts      typed API client
@@ -365,3 +394,4 @@ make admin email=you@example.com   # make a registered user an admin
 - Sessions are JWTs in an `httpOnly`, `SameSite=Lax` cookie, so page scripts cannot read them. Set `COOKIE_SECURE=true` in production (HTTPS).
 - Public registration can only create `buyer` or `seller` accounts, never `admin`.
 - Failed logins take about the same time whether or not the email exists, so attackers cannot use timing to find registered emails.
+- Email verification links are single-use, expire, and are stored only as SHA-256 hashes.

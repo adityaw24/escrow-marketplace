@@ -1,5 +1,5 @@
 # Fly.io config for the API. Replace the app name with yours (fly apps create <name>).
-# Secrets (DATABASE_URL, JWT_SECRET, XENDIT_*) are set with `fly secrets set`, never here.
+# Secrets (DATABASE_URL, JWT_SECRET, XENDIT_*, SMTP_USERNAME, SMTP_PASSWORD, MAIL_FROM) are set with `fly secrets set`, never here.
 app = "escrow-marketplace-api"
 primary_region = "sin" # Singapore: closest to Indonesia and to Xendit
 
@@ -26,6 +26,9 @@ kill_timeout = "15s" # the API drains requests for up to 10s on shutdown
   CORS_ORIGINS = "https://escrow-marketplace-pi.vercel.app"
   WEB_URL = "https://escrow-marketplace-pi.vercel.app"
   COOKIE_CROSS_SITE = "true"
+  # Verification emails through Gmail. The account and its app password are secrets.
+  SMTP_HOST = "smtp.gmail.com"
+  SMTP_PORT = "587"
 
 [http_service]
   internal_port = 8080

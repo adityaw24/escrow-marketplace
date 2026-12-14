@@ -72,6 +72,12 @@ export const authApi = {
   login: (input: { email: string; password: string }) =>
     apiFetch<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify(input) }),
   logout: () => apiFetch<void>("/auth/logout", { method: "POST" }),
+  /** Confirms the address from an emailed link and logs the user in. */
+  verifyEmail: (token: string) =>
+    apiFetch<{ user: User }>("/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }),
+  /** Always accepted, so it reveals nothing about which addresses have accounts. */
+  resendVerification: (email: string) =>
+    apiFetch<{ message: string }>("/auth/resend-verification", { method: "POST", body: JSON.stringify({ email }) }),
   me: () => apiFetch<{ user: User }>("/me"),
 };
 

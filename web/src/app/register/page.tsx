@@ -1,37 +1,63 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 import { AuthCard, Field, FormError, SubmitButton } from "@/components/form";
+import { InboxIcon } from "@/components/icons";
+import { ResendVerification } from "@/components/resend-verification";
 import { TextLink } from "@/components/ui";
 import { ApiError, authApi } from "@/lib/api";
 
 export default function RegisterPage() {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // Set once registered: the account works after the emailed link is opened.
+  const [sentTo, setSentTo] = useState<string | null>(null);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    const email = String(form.get("email"));
-    const password = String(form.get("password"));
+    const email = String(form.get("email")).trim();
     setPending(true);
     setError(null);
     try {
-      await authApi.register({
+      const { user } = await authApi.register({
         email,
-        password,
+        password: String(form.get("password")),
         name: String(form.get("name")),
         role: form.get("role") === "seller" ? "seller" : "buyer",
       });
-      await authApi.login({ email, password });
-      router.push("/dashboard");
+      setSentTo(user.email);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not reach the server");
+    } finally {
       setPending(false);
     }
+  }
+
+  if (sentTo) {
+    return (
+      <AuthCard title="Check your email" description="Your account is created. Confirm your address to start.">
+        <div className="flex gap-4">
+          <div className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-soft text-brand-text">
+            <InboxIcon size={20} />
+          </div>
+          <p className="text-sm leading-relaxed text-muted">
+            We sent a confirmation link to <span className="font-semibold break-all text-fg">{sentTo}</span>. Open it to
+            activate your account. The link expires in 24 hours.
+          </p>
+        </div>
+        <div className="mt-6 rounded-xl bg-subtle p-4">
+          <p className="mb-3 text-xs leading-relaxed text-muted">
+            Nothing yet? It can take a minute; check your spam folder too.
+          </p>
+          <ResendVerification email={sentTo} sentAlready />
+        </div>
+        <p className="mt-6 text-center text-sm text-muted">
+          Confirmed already? <TextLink href="/login">Log in</TextLink>
+        </p>
+      </AuthCard>
+    );
   }
 
   return (

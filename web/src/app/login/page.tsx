@@ -4,27 +4,30 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 import { AuthCard, Field, FormError, SubmitButton } from "@/components/form";
-import { TextLink } from "@/components/ui";
+import { ResendVerification } from "@/components/resend-verification";
+import { Alert, TextLink } from "@/components/ui";
 import { ApiError, authApi } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  // The address of an account that still needs its email confirmed.
+  const [unverified, setUnverified] = useState<string | null>(null);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
+    const email = String(form.get("email")).trim();
     setPending(true);
     setError(null);
+    setUnverified(null);
     try {
-      await authApi.login({
-        email: String(form.get("email")),
-        password: String(form.get("password")),
-      });
+      await authApi.login({ email, password: String(form.get("password")) });
       router.push("/dashboard");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not reach the server");
+      if (err instanceof ApiError && err.code === "email_not_verified") setUnverified(email);
+      else setError(err instanceof ApiError ? err.message : "Could not reach the server");
       setPending(false);
     }
   }
@@ -33,6 +36,14 @@ export default function LoginPage() {
     <AuthCard title="Log in" description="Welcome back. Log in to manage your orders.">
       <form onSubmit={onSubmit}>
         <FormError message={error} />
+        {unverified && (
+          <Alert tone="warning" title="Confirm your email first" className="mb-5">
+            <p className="mb-3">
+              Open the link we sent to <span className="font-semibold break-all">{unverified}</span>, then log in.
+            </p>
+            <ResendVerification key={unverified} email={unverified} />
+          </Alert>
+        )}
         <Field label="Email" name="email" type="email" autoComplete="email" required />
         <Field label="Password" name="password" type="password" autoComplete="current-password" required />
         <SubmitButton pending={pending}>Log in</SubmitButton>
