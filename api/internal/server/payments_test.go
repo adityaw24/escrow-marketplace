@@ -22,6 +22,8 @@ const callbackToken = "test-callback-token"
 type fakeXendit struct {
 	mu       sync.Mutex
 	creates  int
+	gets     int
+	lastReq  payment.InvoiceRequest
 	invoices map[string]payment.Invoice
 }
 
@@ -34,6 +36,7 @@ func (f *fakeXendit) CreateInvoice(_ context.Context, req payment.InvoiceRequest
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.creates++
+	f.lastReq = req
 	exp := time.Now().Add(req.Duration)
 	inv := payment.Invoice{
 		ID: fmt.Sprintf("inv_%d", f.creates), ExternalID: req.ExternalID, Status: payment.InvoicePending,
@@ -46,6 +49,7 @@ func (f *fakeXendit) CreateInvoice(_ context.Context, req payment.InvoiceRequest
 func (f *fakeXendit) GetInvoice(_ context.Context, id string) (payment.Invoice, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.gets++
 	inv := f.invoices[id]
 	inv.Raw, _ = json.Marshal(map[string]any{"id": inv.ID, "status": inv.Status})
 	return inv, nil
@@ -280,6 +284,69 @@ func TestReconcileCatchesMissedWebhook(t *testing.T) {
 	}
 	if f.order()["order"].(map[string]any)["status"] != "paid" {
 		t.Fatal("reconciliation should have marked the order as paid")
+	}
+}
+
+func TestReturnPageRefreshConfirmsPayment(t *testing.T) {
+	f := setupPayment(t)
+	paymentID := f.checkout()["id"].(string)
+
+	f.fake.mu.Lock()
+	req := f.fake.lastReq
+	f.fake.mu.Unlock()
+	want := "http://web.test/orders/" + f.orderID + "/payment/return"
+	if req.SuccessURL != want+"?result=success" || req.FailureURL != want+"?result=failed" {
+		t.Fatalf("redirect URLs = %q, %q; want the return page", req.SuccessURL, req.FailureURL)
+	}
+
+	refresh := func(c client) (int, map[string]any) {
+		return f.as(c, "POST", "/api/v1/orders/"+f.orderID+"/payment/refresh")
+	}
+	gets := func() int {
+		f.fake.mu.Lock()
+		defer f.fake.mu.Unlock()
+		return f.fake.gets
+	}
+
+	// Not paid yet: still pending, and the provider was asked.
+	code, body := refresh(f.buyer)
+	expect(t, "refresh", code, http.StatusOK, body)
+	if s := body["payment"].(map[string]any)["status"]; s != "pending" {
+		t.Fatalf("status = %v, want pending", s)
+	}
+	if gets() != 1 {
+		t.Fatalf("provider checks = %d, want 1", gets())
+	}
+
+	// The buyer pays, but no webhook arrives. Within RefreshGap the stored
+	// status is returned without asking the provider again.
+	f.fake.setStatus("inv_1", payment.InvoicePaid)
+	_, body = refresh(f.seller)
+	if s := body["payment"].(map[string]any)["status"]; s != "pending" || gets() != 1 {
+		t.Fatalf("status = %v after %d checks; want pending from the database, 1 check", s, gets())
+	}
+
+	time.Sleep(payment.RefreshGap)
+	code, body = refresh(f.buyer)
+	expect(t, "refresh after gap", code, http.StatusOK, body)
+	p := body["payment"].(map[string]any)
+	if p["status"] != "paid" || p["id"] != paymentID {
+		t.Fatalf("payment = %v, want %s paid", p, paymentID)
+	}
+	if f.order()["order"].(map[string]any)["status"] != "paid" {
+		t.Fatal("refresh should have marked the order as paid")
+	}
+
+	// Settled payments are never checked again.
+	refresh(f.buyer)
+	if gets() != 2 {
+		t.Fatalf("provider checks = %d, want 2", gets())
+	}
+
+	// Only the buyer and seller can see it.
+	stranger := signUp(t, "stranger@test.dev", "buyer")
+	if code, _ := refresh(stranger); code != http.StatusNotFound {
+		t.Fatalf("stranger refresh = %d, want 404", code)
 	}
 }
 

@@ -76,6 +76,7 @@ Open **http://localhost:3001**. The browser calls the API on http://localhost:80
 | POST   | `/api/v1/orders/:id/actions` | buyer or seller of the order | `{"action": "...", "note": "..."}` |
 | POST   | `/api/v1/orders/:id/payment` | buyer of the order | Returns the Xendit payment page (`checkout_url`), reusing an open one |
 | GET    | `/api/v1/orders/:id/payment` | buyer or seller of the order | Latest payment, or `null` |
+| POST   | `/api/v1/orders/:id/payment/refresh` | buyer or seller of the order | Latest payment, first checked with Xendit if still open (at most every 3 s per payment) |
 | POST   | `/api/webhooks/xendit/invoice` | `x-callback-token` | Xendit invoice webhook |
 | GET    | `/api/v1/orders/:id/messages` | buyer or seller of the order | Chat messages, oldest first; `after=<id>` for newer ones |
 | POST   | `/api/v1/orders/:id/messages` | buyer or seller of the order | Send `{"body": "..."}` (at most 30 a minute) |
@@ -218,6 +219,7 @@ order: pending_payment ──pay──▶ paid  ◀── webhook (x-callback-to
 - **Idempotent.** Every notification is stored in `payment_events` with a unique key on (invoice, status). A repeated webhook, or a status check after the webhook, does nothing the second time. The payment row is locked while a notification is applied, so concurrent deliveries cannot both pay.
 - **One transaction.** Marking the payment as paid, moving the order to `paid`, and writing the order history commit together or not at all. If processing fails, the API answers 500 and Xendit retries.
 - **Missed webhooks.** Every `PAYMENT_RECONCILE_EVERY` (1 minute), the API asks Xendit about open payments. This also makes local development work without a public webhook URL.
+- **Returning from Xendit.** The invoice redirects the buyer to `/orders/:id/payment/return`, not to the order. That page calls `POST /orders/:id/payment/refresh`, which checks the invoice with Xendit right away, so the result shows in seconds even when the webhook is late or lost. The redirect itself is never trusted: only Xendit's answer changes the payment, through the same idempotent path as the webhook. Checks are limited to one per payment every 3 seconds, so a polling page cannot flood Xendit.
 - **Edge cases.**
 
   | Situation | Result |
@@ -234,7 +236,7 @@ order: pending_payment ──pay──▶ paid  ◀── webhook (x-callback-to
 3. **Settings → Webhooks:** copy the verification token into `XENDIT_CALLBACK_TOKEN`, and set the **Invoices paid** URL to `https://<your API>/api/webhooks/xendit/invoice`.
 4. Restart the API. The order page now shows **Pay with Xendit**, and Xendit's test payment page can simulate a payment.
 
-Locally, Xendit cannot reach `localhost`, so the status check picks up payments within about a minute. To receive webhooks locally, expose the API with a tunnel (for example `cloudflared tunnel --url http://localhost:8080`) and use that URL in the dashboard.
+Locally, Xendit cannot reach `localhost`. The return page confirms a payment as soon as you come back from Xendit, and the status check picks up the rest within about a minute. To receive webhooks locally, expose the API with a tunnel (for example `cloudflared tunnel --url http://localhost:8080`) and use that URL in the dashboard.
 
 ## Admin dashboard
 

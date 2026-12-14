@@ -80,6 +80,10 @@ func (h *Handler) Get(c *gin.Context) {
 		return
 	}
 	p, err := h.svc.Latest(c.Request.Context(), id, auth.UserID(c))
+	h.respond(c, id, p, err)
+}
+
+func (h *Handler) respond(c *gin.Context, id uuid.UUID, p *db.Payment, err error) {
 	switch {
 	case errors.Is(err, ErrNotFound):
 		httpx.Error(c, http.StatusNotFound, "not_found", err.Error())
@@ -91,6 +95,17 @@ func (h *Handler) Get(c *gin.Context) {
 	default:
 		c.JSON(http.StatusOK, gin.H{"payment": toResponse(*p)})
 	}
+}
+
+// Refresh handles POST /orders/:id/payment/refresh: like Get, but an open
+// payment is first checked with the provider (see Service.Refresh).
+func (h *Handler) Refresh(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	p, err := h.svc.Refresh(c.Request.Context(), id, auth.UserID(c))
+	h.respond(c, id, p, err)
 }
 
 // XenditWebhook handles POST /webhooks/xendit/invoice.

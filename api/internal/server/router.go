@@ -160,6 +160,7 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 				payment.NewService(pool, o.payments, cfg.WebURL, cfg.InvoiceDuration), cfg.XenditCallbackToken)
 			protected.GET("/orders/:id/payment", paymentHandler.Get)
 			protected.POST("/orders/:id/payment", paymentHandler.Checkout)
+			protected.POST("/orders/:id/payment/refresh", paymentHandler.Refresh)
 
 			// Webhooks come from Xendit's servers: no session and no per-IP limit,
 			// but the callback token is checked and the body size is capped.
