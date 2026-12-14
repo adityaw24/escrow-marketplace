@@ -1,6 +1,6 @@
 DB_URL ?= postgres://escrow:escrow@localhost:5433/escrow?sslmode=disable
 
-.PHONY: db-up db-down migrate-up migrate-down migrate-new sqlc api test test-integration web
+.PHONY: db-up db-down migrate-up migrate-down migrate-new sqlc api admin test test-integration web
 
 db-up:            ## Start Postgres in Docker
 	docker compose up -d --wait postgres
@@ -22,6 +22,9 @@ sqlc:             ## Regenerate Go code from queries/*.sql
 
 api:              ## Run the API on :8080
 	cd api && go run ./cmd/api
+
+admin:            ## Make a registered user an admin: make admin email=you@example.com
+	cd api && DATABASE_URL="$(DB_URL)" go run ./cmd/api promote-admin $(email)
 
 TEST_DB_URL ?= postgres://escrow:escrow@localhost:5433/escrow_test?sslmode=disable
 
