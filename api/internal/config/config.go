@@ -9,13 +9,15 @@ import (
 )
 
 type Config struct {
-	AppEnv       string        `env:"APP_ENV" envDefault:"development"`
-	HTTPAddr     string        `env:"HTTP_ADDR" envDefault:":8080"`
-	DatabaseURL  string        `env:"DATABASE_URL,required"`
-	JWTSecret    string        `env:"JWT_SECRET,required"`
-	JWTTTL       time.Duration `env:"JWT_TTL" envDefault:"24h"`
-	CORSOrigins  []string      `env:"CORS_ORIGINS" envSeparator:"," envDefault:"http://localhost:3001"`
-	CookieSecure bool          `env:"COOKIE_SECURE" envDefault:"false"`
+	AppEnv      string        `env:"APP_ENV" envDefault:"development"`
+	HTTPAddr    string        `env:"HTTP_ADDR" envDefault:":8080"`
+	DatabaseURL string        `env:"DATABASE_URL,required"`
+	JWTSecret   string        `env:"JWT_SECRET,required"`
+	JWTTTL      time.Duration `env:"JWT_TTL" envDefault:"24h"`
+	CORSOrigins []string      `env:"CORS_ORIGINS" envSeparator:"," envDefault:"http://localhost:8000"`
+	// Proxies allowed to report the client IP in X-Forwarded-For: the gateway.
+	TrustedProxies []string `env:"TRUSTED_PROXIES" envSeparator:"," envDefault:"127.0.0.1,::1"`
+	CookieSecure   bool     `env:"COOKIE_SECURE" envDefault:"false"`
 }
 
 // Load reads .env (if present) and then the process environment.

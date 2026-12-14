@@ -26,6 +26,10 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool) *gin.Engine {
 	httpx.UseJSONFieldNames()
 
 	r := gin.New()
+	// Only the gateway may tell us the client's IP; from anyone else X-Forwarded-For is ignored.
+	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		panic(err)
+	}
 	r.Use(gin.Recovery(), requestLogger())
 	r.Use(cors.New(cors.Config{
 		AllowOrigins:     cfg.CORSOrigins,
@@ -87,6 +91,8 @@ func requestLogger() gin.HandlerFunc {
 			"path", c.FullPath(),
 			"status", c.Writer.Status(),
 			"duration_ms", time.Since(start).Milliseconds(),
+			"ip", c.ClientIP(),
+			"request_id", c.GetHeader("X-Request-ID"), // set by the gateway
 		)
 	}
 }

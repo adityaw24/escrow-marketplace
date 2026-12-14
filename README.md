@@ -4,8 +4,31 @@
 
 A service marketplace where a buyer's payment is held in escrow and released to the seller only when the work is accepted.
 
+- **Gateway:** Go standard library reverse proxy, the single public entry point
 - **Backend:** Go, Gin, PostgreSQL (pgx + sqlc), goose migrations
 - **Frontend:** Next.js (App Router), TypeScript, Tailwind CSS
+
+## Architecture
+
+```
+                       ┌──────────────────────────────┐
+ browser ── :8000 ───▶ │ gateway (Go)                 │
+                       │  rate limits · request IDs   │
+                       │  body limit · security hdrs  │
+                       └───────┬──────────────┬───────┘
+                       /api/*  │              │  everything else
+                               ▼              ▼
+                      ┌──────────────┐  ┌──────────────┐
+                      │ API (Go/Gin) │◀─│ web (Next.js)│  Server Components call
+                      │    :8080     │  │    :3001     │  the API directly
+                      └──────┬───────┘  └──────────────┘
+                             ▼
+                      ┌──────────────┐
+                      │ PostgreSQL   │
+                      └──────────────┘
+```
+
+The browser only talks to the gateway, so the site and the API share one origin: the session cookie works without CORS, and every API call passes the same rate limits.
 
 ## Status
 
@@ -26,17 +49,18 @@ Requirements: Go 1.24+, Node 20+, Docker, [sqlc](https://sqlc.dev).
 make db-up                         # Postgres on localhost:5433
 cp api/.env.example api/.env       # then set JWT_SECRET (openssl rand -hex 32)
 make migrate-up
-make api                           # API on http://localhost:8080
+cd web && npm install && cd ..
 ```
 
-In a second terminal:
+Then run each of these in its own terminal:
 
 ```bash
-cd web && npm install && cd ..
-make web                           # http://localhost:3001
+make api                           # API on :8080
+make web                           # Next.js on :3001
+make gateway                       # gateway on :8000
 ```
 
-The frontend calls `/api/*` on its own origin, and Next.js forwards those requests to the Go API (see `web/next.config.ts`). Because of this, the session cookie works without any CORS setup.
+Open **http://localhost:8000**. Opening :3001 directly shows the pages, but API calls from the browser only work through the gateway.
 
 ## API
 
@@ -92,9 +116,25 @@ pending_payment --pay--> paid --start--> in_progress --deliver--> delivered --ac
 - Every change is written to `order_events` in the same transaction, which gives each order a full history.
 - With `APP_ENV=development`, the buyer can trigger `pay` to simulate a payment. It is recorded as a system action, and the route refuses it in any other environment.
 
+## Gateway
+
+| Policy | Default | Why |
+| ------ | ------- | --- |
+| Rate limit on `/api/*`, per client IP | 20 requests/s, burst 40 | Protects the API from floods |
+| Rate limit on login and register, per client IP | 5 per minute | Slows down password guessing |
+| Request body limit on `/api/*` | 1 MiB | Rejects oversized uploads before they reach the API, chunked ones included |
+| `X-Request-ID` | Kept if well-formed, otherwise generated | The same ID appears in gateway and API logs |
+| Security headers | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`; HSTS when `HSTS=true` | Safer defaults for every page |
+| `X-Forwarded-For` | Client-sent values are dropped | Clients cannot fake their IP to escape rate limits. Set `TRUST_FORWARDED_FOR=true` only behind a load balancer |
+
+Blocked requests get `429` with `Retry-After`, in the same JSON error shape as the API. If an upstream is down, API calls get a JSON `502`. WebSocket upgrades and streamed pages pass through, so Next.js hot reload and streaming work. All settings are environment variables; see `gateway/.env.example`.
+
 ## Project layout
 
 ```
+gateway/
+  cmd/gateway/        entry point, graceful shutdown
+  internal/gateway/   routing, rate limiter, middleware, tests
 api/
   cmd/api/            entry point, graceful shutdown
   internal/config/    environment config
@@ -118,6 +158,7 @@ web/
 ```bash
 make test                          # backend unit tests
 make test-integration              # API tests against a real Postgres (uses the escrow_test database)
+make test-gateway                  # gateway tests
 make migrate-new name=create_listings
 make sqlc                          # after changing queries/*.sql
 ```

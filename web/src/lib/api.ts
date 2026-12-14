@@ -39,7 +39,7 @@ export class ApiError extends Error {
   }
 }
 
-// apiFetch calls the Go API through the same-origin /api rewrite.
+// apiFetch calls the Go API on the same origin: the gateway routes /api/* to it.
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     ...init,
