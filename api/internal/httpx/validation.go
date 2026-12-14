@@ -43,6 +43,11 @@ type validationDetail struct {
 // Validation failures list a readable message per field, for example
 // {"error": {"code": "validation_failed", "fields": {"title": "must be at least 5 characters"}}}.
 func BindError(c *gin.Context, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		Error(c, http.StatusRequestEntityTooLarge, "payload_too_large", "request body is too large")
+		return
+	}
 	var verrs validator.ValidationErrors
 	if !errors.As(err, &verrs) {
 		BadRequest(c, "request body or query is malformed")
