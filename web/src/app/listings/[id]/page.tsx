@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { OrderPanel } from "@/components/order-panel";
 import { categoryLabel, formatRupiah } from "@/lib/format";
 import { getListing } from "@/lib/server-api";
 
@@ -37,13 +38,7 @@ async function ListingDetail({ id }: { id: string }) {
       <aside className="h-fit rounded-xl border border-black/10 p-5 dark:border-white/15">
         <p className="text-2xl font-semibold">{formatRupiah(listing.price)}</p>
         <p className="mb-5 text-sm opacity-70">Delivered in {listing.delivery_days} days</p>
-        <button
-          disabled
-          title="Ordering arrives in the next phase"
-          className="w-full rounded-md bg-emerald-600 px-4 py-2 font-medium text-white opacity-50"
-        >
-          Order (coming soon)
-        </button>
+        <OrderPanel listingId={listing.id} />
         <p className="mt-3 text-xs opacity-60">Your payment is held in escrow until you accept the work.</p>
       </aside>
     </article>

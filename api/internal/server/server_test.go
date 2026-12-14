@@ -23,7 +23,19 @@ import (
 	"escrow-marketplace/api/internal/server"
 )
 
-var router *gin.Engine
+var (
+	router *gin.Engine
+	pool   *pgxpool.Pool
+)
+
+// fresh empties every table so each test starts from a known state.
+func fresh(t *testing.T) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(),
+		`TRUNCATE users, listings, orders, order_events RESTART IDENTITY CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestMain(m *testing.M) {
 	url := os.Getenv("TEST_DATABASE_URL")
@@ -33,12 +45,14 @@ func TestMain(m *testing.M) {
 	if err := resetSchema(url); err != nil {
 		panic(err)
 	}
-	pool, err := pgxpool.New(context.Background(), url)
+	var err error
+	pool, err = pgxpool.New(context.Background(), url)
 	if err != nil {
 		panic(err)
 	}
 	gin.SetMode(gin.TestMode)
 	router = server.NewRouter(config.Config{
+		AppEnv:      "development", // enables simulated payments for order tests
 		JWTSecret:   "integration-test-secret-at-least-32-chars",
 		JWTTTL:      time.Hour,
 		CORSOrigins: []string{"http://localhost:3001"},
@@ -117,6 +131,7 @@ func expect(t *testing.T, what string, got, want int, body map[string]any) {
 }
 
 func TestListingLifecycle(t *testing.T) {
+	fresh(t)
 	anon := client{t: t}
 	buyer := signUp(t, "buyer@test.dev", "buyer")
 	seller := signUp(t, "seller@test.dev", "seller")
@@ -213,6 +228,7 @@ func TestListingLifecycle(t *testing.T) {
 }
 
 func TestRegisterValidationMessages(t *testing.T) {
+	fresh(t)
 	code, body := client{t: t}.do("POST", "/api/v1/auth/register",
 		map[string]any{"email": "nope", "name": "A", "password": "short", "role": "admin"})
 	expect(t, "invalid register", code, http.StatusBadRequest, body)

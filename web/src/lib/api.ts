@@ -78,3 +78,51 @@ export const listingsApi = {
     apiFetch<{ listing: Listing }>(`/listings/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
   archive: (id: string) => apiFetch<void>(`/listings/${id}`, { method: "DELETE" }),
 };
+
+export type OrderStatus = "pending_payment" | "paid" | "in_progress" | "delivered" | "completed" | "cancelled";
+export type OrderAction = "pay" | "cancel" | "start" | "deliver" | "request_revision" | "accept";
+
+export type Order = {
+  id: string;
+  listing_id: string;
+  buyer_id: string;
+  seller_id: string;
+  title: string;
+  amount: number;
+  delivery_days: number;
+  requirements: string;
+  status: OrderStatus;
+  my_role: "buyer" | "seller";
+  created_at: string;
+  updated_at: string;
+  paid_at: string | null;
+  delivered_at: string | null;
+  completed_at: string | null;
+  cancelled_at: string | null;
+};
+
+export type OrderEvent = {
+  action: string;
+  actor_name: string;
+  from_status: OrderStatus | null;
+  to_status: OrderStatus;
+  note: string;
+  created_at: string;
+};
+
+export type OrderDetail = { order: Order; available_actions: OrderAction[]; events: OrderEvent[] };
+
+export const ordersApi = {
+  create: (listingId: string, requirements: string) =>
+    apiFetch<{ order: Order }>("/orders", {
+      method: "POST",
+      body: JSON.stringify({ listing_id: listingId, requirements }),
+    }),
+  mine: () => apiFetch<{ items: Order[] }>("/me/orders"),
+  get: (id: string) => apiFetch<OrderDetail>(`/orders/${id}`),
+  act: (id: string, action: OrderAction, note = "") =>
+    apiFetch<{ order: Order; available_actions: OrderAction[] }>(`/orders/${id}/actions`, {
+      method: "POST",
+      body: JSON.stringify({ action, note }),
+    }),
+};
