@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"escrow-marketplace/api/internal/chat"
 	"escrow-marketplace/api/internal/config"
 	"escrow-marketplace/api/internal/jobs"
 	"escrow-marketplace/api/internal/payment"
@@ -47,7 +48,9 @@ func run() error {
 
 	go jobs.NewRunner(pool, cfg.OrderSettings()).Run(ctx, cfg.JobsEvery)
 
-	var opts []server.Option
+	hub := chat.NewHub(pool)
+	go hub.Run(ctx)
+	opts := []server.Option{server.WithChatHub(hub)}
 	if cfg.PaymentsEnabled() {
 		xendit := payment.NewXendit(cfg.XenditSecretKey, cfg.XenditBaseURL)
 		opts = append(opts, server.WithPaymentProvider(xendit))
