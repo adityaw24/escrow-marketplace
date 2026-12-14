@@ -10,6 +10,29 @@ import (
 	"github.com/google/uuid"
 )
 
+type LedgerAccount struct {
+	ID        int64      `json:"id"`
+	Code      string     `json:"code"`
+	Kind      string     `json:"kind"`
+	UserID    *uuid.UUID `json:"user_id"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+type LedgerEntry struct {
+	ID            int64 `json:"id"`
+	TransactionID int64 `json:"transaction_id"`
+	AccountID     int64 `json:"account_id"`
+	Amount        int64 `json:"amount"`
+}
+
+type LedgerTransaction struct {
+	ID        int64      `json:"id"`
+	Kind      string     `json:"kind"`
+	OrderID   *uuid.UUID `json:"order_id"`
+	PayoutID  *uuid.UUID `json:"payout_id"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
 type Listing struct {
 	ID           uuid.UUID `json:"id"`
 	SellerID     uuid.UUID `json:"seller_id"`
@@ -39,6 +62,7 @@ type Order struct {
 	DeliveredAt  *time.Time `json:"delivered_at"`
 	CompletedAt  *time.Time `json:"completed_at"`
 	CancelledAt  *time.Time `json:"cancelled_at"`
+	PlatformFee  int64      `json:"platform_fee"`
 }
 
 type OrderEvent struct {
@@ -76,6 +100,31 @@ type PaymentEvent struct {
 	Source      string    `json:"source"`
 	Payload     []byte    `json:"payload"`
 	ReceivedAt  time.Time `json:"received_at"`
+}
+
+type Payout struct {
+	ID                 uuid.UUID  `json:"id"`
+	SellerID           uuid.UUID  `json:"seller_id"`
+	Amount             int64      `json:"amount"`
+	ChannelCode        string     `json:"channel_code"`
+	AccountNumber      string     `json:"account_number"`
+	AccountHolderName  string     `json:"account_holder_name"`
+	Provider           string     `json:"provider"`
+	ProviderRef        *string    `json:"provider_ref"`
+	Status             string     `json:"status"`
+	FailureCode        *string    `json:"failure_code"`
+	EstimatedArrivalAt *time.Time `json:"estimated_arrival_at"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
+}
+
+type PayoutEvent struct {
+	ID         int64     `json:"id"`
+	PayoutID   uuid.UUID `json:"payout_id"`
+	Status     string    `json:"status"`
+	Source     string    `json:"source"`
+	Payload    []byte    `json:"payload"`
+	ReceivedAt time.Time `json:"received_at"`
 }
 
 type User struct {

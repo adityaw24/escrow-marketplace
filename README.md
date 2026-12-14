@@ -30,7 +30,7 @@ Phase 1 of 4 is in progress.
 - [x] Service listings: sellers create, edit, pause and archive services; buyers browse and search
 - [x] Orders and the order state machine
 - [x] Payments with Xendit: hosted invoice page, verified and idempotent webhooks, status checks for missed webhooks
-- [ ] Escrow, double-entry ledger, seller withdrawals
+- [x] Escrow with a double-entry ledger, platform fee, seller withdrawals through Xendit Payouts
 - [ ] Realtime chat, background jobs, admin dashboard
 
 ## Run locally
@@ -68,7 +68,6 @@ Open **http://localhost:3001**. The browser calls the API on http://localhost:80
 | POST   | `/api/v1/listings`      | seller | Create a listing              |
 | PATCH  | `/api/v1/listings/:id`  | seller (owner) | Update fields or set `status` to `active`/`paused` |
 | DELETE | `/api/v1/listings/:id`  | seller (owner) | Archive a listing (kept for order history) |
-
 | POST   | `/api/v1/orders`        | buyer | Order an active listing: `listing_id`, optional `requirements` |
 | GET    | `/api/v1/me/orders`     | yes  | Orders where you are the buyer or the seller |
 | GET    | `/api/v1/orders/:id`    | buyer or seller of the order | Order, its history, and `available_actions` for you |
@@ -76,6 +75,11 @@ Open **http://localhost:3001**. The browser calls the API on http://localhost:80
 | POST   | `/api/v1/orders/:id/payment` | buyer of the order | Returns the Xendit payment page (`checkout_url`), reusing an open one |
 | GET    | `/api/v1/orders/:id/payment` | buyer or seller of the order | Latest payment, or `null` |
 | POST   | `/api/webhooks/xendit/invoice` | `x-callback-token` | Xendit invoice webhook |
+| GET    | `/api/v1/wallet`        | seller | Balances (available, in escrow, on its way, paid out), payout channels, recent payouts |
+| GET    | `/api/v1/wallet/entries` | seller | The seller's ledger history, newest first |
+| POST   | `/api/v1/payouts`       | seller | Withdraw: `amount`, `channel_code`, `account_number`, `account_holder_name` |
+| POST   | `/api/webhooks/xendit/payout` | `x-callback-token` | Xendit payout webhook |
+| GET    | `/api/v1/admin/ledger`  | admin | Every ledger account's balance, and whether debits equal credits |
 
 Errors always have the shape `{"error": {"code": "...", "message": "..."}}`. Validation errors add a message per field:
 
@@ -141,6 +145,8 @@ Both apps need a custom domain. If the web app stays on `*.vercel.app`, the API 
 | `CLIENT_IP_HEADER` | `Fly-Client-IP` on Fly.io |
 | `WEB_URL` | `https://yourdomain.com` (where Xendit sends the buyer back) |
 | `DATABASE_URL`, `JWT_SECRET`, `XENDIT_SECRET_KEY`, `XENDIT_CALLBACK_TOKEN` | secrets. Production refuses to start without a Xendit key |
+| `XENDIT_PAYOUT_SECRET_KEY` | secret: a separate key with the money-out permission. Without it, withdrawals are unavailable |
+| `PLATFORM_FEE_BPS`, `MIN_PAYOUT` | platform fee in basis points (default `500` = 5%), smallest withdrawal (default `10000`) |
 
 **Web** (for example `yourdomain.com` on Vercel)
 
@@ -148,46 +154,6 @@ Both apps need a custom domain. If the web app stays on `*.vercel.app`, the API 
 | -------- | ----- |
 | `NEXT_PUBLIC_API_URL` | `https://api.yourdomain.com`. It is inlined at build time, so rebuild after changing it |
 | `API_URL` | optional private address for Server Components |
-
-## Order state machine
-
-```
-pending_payment --pay--> paid --start--> in_progress --deliver--> delivered --accept--> completed
-      |                                      ^                        |
-      +--cancel / expire--> cancelled        +----request_revision----+
-```
-
-| Action             | Who    | Note required |
-| ------------------ | ------ | ------------- |
-| `pay`              | system (payment webhook) | no |
-| `cancel`           | buyer  | no |
-| `expire`           | system (background job) | no |
-| `start`            | seller | no |
-| `deliver`          | seller | yes |
-| `request_revision` | buyer  | yes |
-| `accept`           | buyer  | no |
-
-- All rules live in one table in `api/internal/order/statemachine.go`, and a unit test checks every combination of status, action and party.
-- The status update is a compare-and-set (`WHERE status = <expected>`). If two requests race, exactly one wins and the other gets `409 conflict`; an integration test fires 10 concurrent actions to prove it.
-- Title, price and delivery time are copied from the listing when the order is placed, so later edits to the listing never change an existing order.
-- Every change is written to `order_events` in the same transaction, which gives each order a full history.
-- Without a Xendit key and with `APP_ENV=development`, the buyer can trigger `pay` to simulate a payment. It is recorded as a system action. With Xendit configured, or in any other environment, it is refused.
-
-## Request protection
-
-Middleware in `api/internal/middleware` runs on every API request.
-
-| Policy | Default | Why |
-| ------ | ------- | --- |
-| Rate limit on `/api/v1/*`, per client IP | 20 requests/s, burst 40 | Protects the API from floods |
-| Rate limit on login and register, per client IP | 5 per minute | Slows down password guessing |
-| Request body limit | 1 MiB | Rejects oversized bodies, chunked ones included |
-| `X-Request-ID` | Kept if well-formed, otherwise generated | Returned to the client and written to every log line |
-| Security headers | `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`; HSTS when `HSTS=true` | Safer defaults |
-
-Blocked requests get `429` with `Retry-After`. All limits are environment variables (see `api/.env.example`); a rate of `0` turns a limit off.
-
-**Client IP.** The API reads `X-Forwarded-For` only from `TRUSTED_PROXIES` (the Next.js server, loopback by default), so clients cannot fake their IP to escape the limits. In production, the API must see the real client IP, or every user would share one rate-limit bucket. Either run Next.js and the API in the same private network and list Next.js's address in `TRUSTED_PROXIES`, or have the browser call the API on its own subdomain.
 
 ## Payments (Xendit)
 
@@ -221,6 +187,45 @@ order: pending_payment ──pay──▶ paid  ◀── webhook (x-callback-to
 
 Locally, Xendit cannot reach `localhost`, so the status check picks up payments within about a minute. To receive webhooks locally, expose the API with a tunnel (for example `cloudflared tunnel --url http://localhost:8080`) and use that URL in the dashboard.
 
+## Escrow, ledger and payouts
+
+Money is tracked in a double-entry ledger: every movement is one transaction whose entries add up to zero, so money is only ever moved, never created or lost. Balances are computed from the entries; no stored balance can drift.
+
+| Account | Kind | Holds |
+| ------- | ---- | ----- |
+| `platform:cash` | asset | Money in the platform's Xendit balance |
+| `platform:escrow` | liability | Buyers' money until they accept the work |
+| `platform:fees` | revenue | The platform's cut |
+| `platform:payouts_in_transit` | liability | Sellers' money on its way to their bank |
+| `seller:<id>` | liability | What the platform owes the seller: their withdrawable balance |
+
+| Event | Debit | Credit |
+| ----- | ----- | ------ |
+| Order paid | cash | escrow |
+| Buyer accepts the work | escrow (amount) | seller (amount − fee), fees (fee) |
+| Seller withdraws | seller | payouts in transit |
+| Payout arrives | payouts in transit | cash |
+| Payout fails | payouts in transit | seller |
+| Bank returns a payout | cash | seller |
+
+- **The database enforces the rules.** A deferred constraint trigger refuses to commit any transaction whose entries do not add up to zero, and the ledger tables reject `UPDATE` and `DELETE`: mistakes are corrected with a new transaction, like in accounting.
+- **Posted with the business change.** Moving the order to `paid` or `completed` and posting its ledger transaction commit together. A unique index allows each kind of movement once per order or payout, so retries never post twice.
+- **The fee is fixed when the order is placed** (`platform_fee` on the order, from `PLATFORM_FEE_BPS`), so a later fee change never alters an existing deal.
+- **No overdrafts.** A withdrawal locks the seller's ledger account, checks the balance and reserves the money in one transaction. A test fires concurrent withdrawals and checks that only those the balance covers succeed.
+- **Reserve, then send.** The money leaves the balance before Xendit is called. Our payout ID is Xendit's `Idempotency-key`, so a retry after a timeout cannot send money twice. If Xendit refuses the payout, it is marked `failed` and the money returns at once; if the outcome is unknown (timeout, 5xx), it stays `pending` and the reconciler looks it up by reference and resends only if Xendit never got it.
+- **Webhooks only say which payout changed.** The API then fetches that payout's status from Xendit, so a forged or replayed webhook cannot move money even with the callback token.
+- **Existing data is backfilled.** The migration posts the ledger transactions for orders paid before the ledger existed.
+
+Statuses: `pending` (reserved, not yet accepted by Xendit), `processing`, `succeeded`, `failed` (money returned to the balance), `reversed` (arrived, then returned by the bank; money returned to the balance). `GET /api/v1/admin/ledger` shows every account and whether the books balance.
+
+In development without `XENDIT_PAYOUT_SECRET_KEY`, payouts are simulated and succeed at once. With a test key, Xendit's test mode succeeds for any account; account number `121212` fails with `INVALID_DESTINATION`.
+
+### Set up Xendit payouts (test mode)
+
+1. **Settings → API keys:** create another secret key with write access to Money-out. Put it in `api/.env` as `XENDIT_PAYOUT_SECRET_KEY`. Keeping it separate means the payment key cannot send money.
+2. **Settings → Webhooks:** set the **Payouts** URL to `https://<your API>/api/webhooks/xendit/payout`. It uses the same verification token.
+3. Restart the API. Sellers withdraw from **Dashboard → Wallet and payouts**.
+
 ## Project layout
 
 ```
@@ -232,6 +237,8 @@ api/
   internal/listing/   listing service and handlers
   internal/order/     order state machine, service and handlers
   internal/payment/   Xendit client, checkout, webhook handling, status checks
+  internal/ledger/    double-entry ledger: posting rules and balances
+  internal/payout/    seller withdrawals: Xendit Payouts client, webhooks, status checks
   internal/db/        generated by sqlc (do not edit)
   internal/middleware/ rate limits, body limit, request IDs, security headers
   internal/httpx/     JSON error helpers
@@ -240,7 +247,7 @@ api/
 web/
   src/app/            pages: /, /login, /register, /dashboard, /dashboard/listings,
                       /listings (search), /listings/[id] (server-rendered for SEO),
-                      /orders, /orders/[id]
+                      /orders, /orders/[id], /dashboard/wallet
   src/lib/api.ts      typed API client
 ```
 

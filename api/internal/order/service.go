@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"escrow-marketplace/api/internal/db"
+	"escrow-marketplace/api/internal/ledger"
 )
 
 var (
@@ -25,10 +26,17 @@ var (
 type Service struct {
 	pool *pgxpool.Pool
 	q    *db.Queries
+	// feeBPS is the platform's cut in basis points (500 = 5%), applied to new orders.
+	feeBPS int64
 }
 
-func NewService(pool *pgxpool.Pool) *Service {
-	return &Service{pool: pool, q: db.New(pool)}
+func NewService(pool *pgxpool.Pool, feeBPS int64) *Service {
+	return &Service{pool: pool, q: db.New(pool), feeBPS: feeBPS}
+}
+
+// PlatformFee is the platform's cut of amount, rounded down to whole rupiah.
+func PlatformFee(amount, feeBPS int64) int64 {
+	return amount * feeBPS / 10_000
 }
 
 // Actor is who performs an action. System actors (payment webhooks, jobs) have no user.
@@ -75,6 +83,7 @@ func (s *Service) Create(ctx context.Context, buyerID, listingID uuid.UUID, requ
 			SellerID:     l.SellerID,
 			Title:        l.Title,
 			Amount:       l.Price,
+			PlatformFee:  PlatformFee(l.Price, s.feeBPS),
 			DeliveryDays: l.DeliveryDays,
 			Requirements: strings.TrimSpace(requirements),
 		})
@@ -170,15 +179,30 @@ func PerformWith(ctx context.Context, q *db.Queries, orderID uuid.UUID, actor Ac
 	}
 
 	from := o.Status
-	err = q.InsertOrderEvent(ctx, db.InsertOrderEventParams{
+	if err := q.InsertOrderEvent(ctx, db.InsertOrderEventParams{
 		OrderID:    o.ID,
 		ActorID:    actor.id(),
 		Action:     string(action),
 		FromStatus: &from,
 		ToStatus:   string(next),
 		Note:       note,
-	})
-	return updated, err
+	}); err != nil {
+		return db.Order{}, err
+	}
+
+	// Money moves in the same transaction as the status change: an order is
+	// never paid without its money in escrow, or completed without paying the seller.
+	var postErr error
+	switch next {
+	case StatusPaid:
+		postErr = ledger.CapturePayment(ctx, q, updated)
+	case StatusCompleted:
+		postErr = ledger.ReleaseEscrow(ctx, q, updated)
+	}
+	if postErr != nil {
+		return db.Order{}, postErr
+	}
+	return updated, nil
 }
 
 func (s *Service) inTx(ctx context.Context, fn func(q *db.Queries) error) error {

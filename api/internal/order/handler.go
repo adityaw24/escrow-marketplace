@@ -34,6 +34,7 @@ type Response struct {
 	SellerID     string     `json:"seller_id"`
 	Title        string     `json:"title"`
 	Amount       int64      `json:"amount"`
+	PlatformFee  int64      `json:"platform_fee"`
 	DeliveryDays int32      `json:"delivery_days"`
 	Requirements string     `json:"requirements"`
 	Status       string     `json:"status"`
@@ -58,7 +59,7 @@ type EventResponse struct {
 func toResponse(o db.Order, role Party) Response {
 	return Response{
 		ID: o.ID.String(), ListingID: o.ListingID.String(), BuyerID: o.BuyerID.String(), SellerID: o.SellerID.String(),
-		Title: o.Title, Amount: o.Amount, DeliveryDays: o.DeliveryDays, Requirements: o.Requirements,
+		Title: o.Title, Amount: o.Amount, PlatformFee: o.PlatformFee, DeliveryDays: o.DeliveryDays, Requirements: o.Requirements,
 		Status: o.Status, MyRole: role, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt,
 		PaidAt: o.PaidAt, DeliveredAt: o.DeliveredAt, CompletedAt: o.CompletedAt, CancelledAt: o.CancelledAt,
 	}

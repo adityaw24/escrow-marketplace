@@ -94,6 +94,8 @@ export type Order = {
   seller_id: string;
   title: string;
   amount: number;
+  /** The platform's cut, fixed when the order was placed. The seller receives amount - platform_fee. */
+  platform_fee: number;
   delivery_days: number;
   requirements: string;
   status: OrderStatus;
@@ -149,4 +151,65 @@ export const paymentsApi = {
   /** Resolves to null when there is no payment yet. Rejects with 404 if online payments are off. */
   get: (orderId: string) => apiFetch<{ payment: Payment | null }>(`/orders/${orderId}/payment`),
   checkout: (orderId: string) => apiFetch<{ payment: Payment }>(`/orders/${orderId}/payment`, { method: "POST" }),
+};
+
+export type Wallet = {
+  /** Can be withdrawn now. */
+  available: number;
+  /** From paid orders the buyer has not accepted yet, after fees. */
+  in_escrow: number;
+  /** Payouts on their way to the bank. */
+  in_transit: number;
+  paid_out: number;
+};
+
+export type PayoutChannel = { code: string; name: string; category: "BANK" | "EWALLET"; min: number; max: number };
+
+export type PayoutStatus = "pending" | "processing" | "succeeded" | "failed" | "reversed";
+
+export type Payout = {
+  id: string;
+  amount: number;
+  channel_code: string;
+  /** Masked: only the last 4 digits. */
+  account_number: string;
+  account_holder_name: string;
+  status: PayoutStatus;
+  failure_code: string | null;
+  estimated_arrival_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type LedgerEntry = {
+  id: number;
+  kind: "escrow_released" | "payout_requested" | "payout_failed" | "payout_reversed";
+  /** Positive: money in. Negative: money out. */
+  amount: number;
+  order_id: string | null;
+  order_title: string | null;
+  payout_id: string | null;
+  created_at: string;
+};
+
+export type WalletDetail = {
+  wallet: Wallet;
+  min_payout: number;
+  enabled: boolean;
+  channels: PayoutChannel[];
+  payouts: Payout[];
+};
+
+export type PayoutInput = {
+  amount: number;
+  channel_code: string;
+  account_number: string;
+  account_holder_name: string;
+};
+
+export const walletApi = {
+  get: () => apiFetch<WalletDetail>("/wallet"),
+  entries: () => apiFetch<{ items: LedgerEntry[] }>("/wallet/entries"),
+  withdraw: (input: PayoutInput) =>
+    apiFetch<{ payout: Payout }>("/payouts", { method: "POST", body: JSON.stringify(input) }),
 };
