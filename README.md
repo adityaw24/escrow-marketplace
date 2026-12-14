@@ -1,5 +1,7 @@
 # Escrow Marketplace
 
+[![CI](https://github.com/adityaw24/escrow-marketplace/actions/workflows/ci.yml/badge.svg)](https://github.com/adityaw24/escrow-marketplace/actions/workflows/ci.yml)
+
 A service marketplace where a buyer's payment is held in escrow and released to the seller only when the work is accepted.
 
 - **Backend:** Go, Gin, PostgreSQL (pgx + sqlc), goose migrations
