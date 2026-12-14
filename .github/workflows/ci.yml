@@ -78,3 +78,16 @@ jobs:
       - run: npm run lint
       - name: Type-check and build
         run: npm run build
+
+  docker:
+    name: API image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the production image
+        run: docker build -t escrow-api:ci api
+      - name: The image runs and knows its commands
+        run: |
+          out=$(docker run --rm escrow-api:ci help 2>&1 || true)
+          echo "$out"
+          echo "$out" | grep -q "promote-admin"
