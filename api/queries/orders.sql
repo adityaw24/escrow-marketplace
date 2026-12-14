@@ -4,8 +4,8 @@ FROM listings
 WHERE id = $1 AND status = 'active';
 
 -- name: CreateOrder :one
-INSERT INTO orders (listing_id, buyer_id, seller_id, title, amount, delivery_days, requirements)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO orders (listing_id, buyer_id, seller_id, title, amount, platform_fee, delivery_days, requirements)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING *;
 
 -- name: GetOrder :one

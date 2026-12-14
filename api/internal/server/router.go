@@ -18,10 +18,12 @@ import (
 	"escrow-marketplace/api/internal/middleware"
 	"escrow-marketplace/api/internal/order"
 	"escrow-marketplace/api/internal/payment"
+	"escrow-marketplace/api/internal/payout"
 )
 
 type options struct {
 	payments payment.Provider
+	payouts  payout.Provider
 }
 
 type Option func(*options)
@@ -30,6 +32,12 @@ type Option func(*options)
 // are simulated in development and unavailable elsewhere.
 func WithPaymentProvider(p payment.Provider) Option {
 	return func(o *options) { o.payments = p }
+}
+
+// WithPayoutProvider sends sellers' payouts through p. Without it, payouts
+// are simulated in development and unavailable elsewhere.
+func WithPayoutProvider(p payout.Provider) Option {
+	return func(o *options) { o.payouts = p }
 }
 
 func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engine {
@@ -76,7 +84,12 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 	authHandler := auth.NewHandler(auth.NewService(queries, tokens), tokens, cfg.CookieSecure)
 	listingHandler := listing.NewHandler(listing.NewService(queries))
 	simulatePayments := cfg.AppEnv == "development" && o.payments == nil
-	orderHandler := order.NewHandler(order.NewService(pool), simulatePayments)
+	orderHandler := order.NewHandler(order.NewService(pool, cfg.PlatformFeeBPS), simulatePayments)
+	payouts := o.payouts
+	if payouts == nil && cfg.AppEnv == "development" {
+		payouts = payout.NewSimulator()
+	}
+	payoutHandler := payout.NewHandler(payout.NewService(pool, payouts, cfg.MinPayout), cfg.XenditCallbackToken)
 
 	r.GET("/healthz", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
@@ -133,7 +146,17 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 			r.POST("/api/webhooks/xendit/invoice", middleware.MaxBodySize(maxBody), paymentHandler.XenditWebhook)
 		}
 
+		if o.payouts != nil {
+			r.POST("/api/webhooks/xendit/payout", middleware.MaxBodySize(maxBody), payoutHandler.XenditWebhook)
+		}
+
 		seller := protected.Group("", auth.RequireRole("seller"))
+		seller.GET("/wallet", payoutHandler.Wallet)
+		seller.GET("/wallet/entries", payoutHandler.Entries)
+		seller.POST("/payouts", payoutHandler.Create)
+
+		protected.GET("/admin/ledger", auth.RequireRole("admin"), payoutHandler.LedgerBalances)
+
 		seller.GET("/me/listings", listingHandler.Mine)
 		seller.POST("/listings", listingHandler.Create)
 		seller.PATCH("/listings/:id", listingHandler.Update)

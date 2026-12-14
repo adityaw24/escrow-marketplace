@@ -13,9 +13,9 @@ import (
 )
 
 const createOrder = `-- name: CreateOrder :one
-INSERT INTO orders (listing_id, buyer_id, seller_id, title, amount, delivery_days, requirements)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, listing_id, buyer_id, seller_id, title, amount, delivery_days, requirements, status, created_at, updated_at, paid_at, delivered_at, completed_at, cancelled_at
+INSERT INTO orders (listing_id, buyer_id, seller_id, title, amount, platform_fee, delivery_days, requirements)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, listing_id, buyer_id, seller_id, title, amount, delivery_days, requirements, status, created_at, updated_at, paid_at, delivered_at, completed_at, cancelled_at, platform_fee
 `
 
 type CreateOrderParams struct {
@@ -24,6 +24,7 @@ type CreateOrderParams struct {
 	SellerID     uuid.UUID `json:"seller_id"`
 	Title        string    `json:"title"`
 	Amount       int64     `json:"amount"`
+	PlatformFee  int64     `json:"platform_fee"`
 	DeliveryDays int32     `json:"delivery_days"`
 	Requirements string    `json:"requirements"`
 }
@@ -35,6 +36,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		arg.SellerID,
 		arg.Title,
 		arg.Amount,
+		arg.PlatformFee,
 		arg.DeliveryDays,
 		arg.Requirements,
 	)
@@ -55,6 +57,7 @@ func (q *Queries) CreateOrder(ctx context.Context, arg CreateOrderParams) (Order
 		&i.DeliveredAt,
 		&i.CompletedAt,
 		&i.CancelledAt,
+		&i.PlatformFee,
 	)
 	return i, err
 }
@@ -87,7 +90,7 @@ func (q *Queries) GetListingForOrder(ctx context.Context, id uuid.UUID) (GetList
 }
 
 const getOrder = `-- name: GetOrder :one
-SELECT id, listing_id, buyer_id, seller_id, title, amount, delivery_days, requirements, status, created_at, updated_at, paid_at, delivered_at, completed_at, cancelled_at FROM orders WHERE id = $1
+SELECT id, listing_id, buyer_id, seller_id, title, amount, delivery_days, requirements, status, created_at, updated_at, paid_at, delivered_at, completed_at, cancelled_at, platform_fee FROM orders WHERE id = $1
 `
 
 func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (Order, error) {
@@ -109,6 +112,7 @@ func (q *Queries) GetOrder(ctx context.Context, id uuid.UUID) (Order, error) {
 		&i.DeliveredAt,
 		&i.CompletedAt,
 		&i.CancelledAt,
+		&i.PlatformFee,
 	)
 	return i, err
 }
@@ -188,7 +192,7 @@ func (q *Queries) ListOrderEvents(ctx context.Context, orderID uuid.UUID) ([]Lis
 }
 
 const listOrdersForUser = `-- name: ListOrdersForUser :many
-SELECT id, listing_id, buyer_id, seller_id, title, amount, delivery_days, requirements, status, created_at, updated_at, paid_at, delivered_at, completed_at, cancelled_at FROM orders
+SELECT id, listing_id, buyer_id, seller_id, title, amount, delivery_days, requirements, status, created_at, updated_at, paid_at, delivered_at, completed_at, cancelled_at, platform_fee FROM orders
 WHERE buyer_id = $1 OR seller_id = $1
 ORDER BY created_at DESC
 LIMIT 100
@@ -219,6 +223,7 @@ func (q *Queries) ListOrdersForUser(ctx context.Context, userID uuid.UUID) ([]Or
 			&i.DeliveredAt,
 			&i.CompletedAt,
 			&i.CancelledAt,
+			&i.PlatformFee,
 		); err != nil {
 			return nil, err
 		}
@@ -239,7 +244,7 @@ UPDATE orders SET
     completed_at = CASE WHEN $1 = 'completed' THEN now() ELSE completed_at END,
     cancelled_at = CASE WHEN $1 = 'cancelled' THEN now() ELSE cancelled_at END
 WHERE id = $2 AND status = $3
-RETURNING id, listing_id, buyer_id, seller_id, title, amount, delivery_days, requirements, status, created_at, updated_at, paid_at, delivered_at, completed_at, cancelled_at
+RETURNING id, listing_id, buyer_id, seller_id, title, amount, delivery_days, requirements, status, created_at, updated_at, paid_at, delivered_at, completed_at, cancelled_at, platform_fee
 `
 
 type TransitionOrderParams struct {
@@ -269,6 +274,7 @@ func (q *Queries) TransitionOrder(ctx context.Context, arg TransitionOrderParams
 		&i.DeliveredAt,
 		&i.CompletedAt,
 		&i.CancelledAt,
+		&i.PlatformFee,
 	)
 	return i, err
 }

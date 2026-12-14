@@ -43,10 +43,22 @@ type Config struct {
 	WebURL                string        `env:"WEB_URL" envDefault:"http://localhost:3001"`
 	InvoiceDuration       time.Duration `env:"INVOICE_DURATION" envDefault:"24h"`
 	PaymentReconcileEvery time.Duration `env:"PAYMENT_RECONCILE_EVERY" envDefault:"1m"`
+
+	// Payouts to sellers use their own key, with the money-out permission, so the
+	// payment key cannot send money. Without it, payouts are simulated in
+	// development and unavailable elsewhere. Webhooks use XENDIT_CALLBACK_TOKEN.
+	XenditPayoutSecretKey string `env:"XENDIT_PAYOUT_SECRET_KEY"`
+	// The platform's cut of each order in basis points: 500 is 5%.
+	PlatformFeeBPS int64 `env:"PLATFORM_FEE_BPS" envDefault:"500"`
+	// Smallest payout, in rupiah.
+	MinPayout int64 `env:"MIN_PAYOUT" envDefault:"10000"`
 }
 
 // PaymentsEnabled reports whether real payments through Xendit are configured.
 func (c Config) PaymentsEnabled() bool { return c.XenditSecretKey != "" }
+
+// PayoutsEnabled reports whether real payouts through Xendit are configured.
+func (c Config) PayoutsEnabled() bool { return c.XenditPayoutSecretKey != "" }
 
 // Load reads .env (if present) and then the process environment.
 func Load() (Config, error) {
@@ -61,6 +73,15 @@ func Load() (Config, error) {
 	}
 	if cfg.XenditSecretKey != "" && cfg.XenditCallbackToken == "" {
 		return cfg, errors.New("XENDIT_CALLBACK_TOKEN is required with XENDIT_SECRET_KEY, or webhooks cannot be verified")
+	}
+	if cfg.XenditPayoutSecretKey != "" && cfg.XenditCallbackToken == "" {
+		return cfg, errors.New("XENDIT_CALLBACK_TOKEN is required with XENDIT_PAYOUT_SECRET_KEY, or webhooks cannot be verified")
+	}
+	if cfg.PlatformFeeBPS < 0 || cfg.PlatformFeeBPS > 5000 {
+		return cfg, errors.New("PLATFORM_FEE_BPS must be between 0 and 5000 (50%)")
+	}
+	if cfg.MinPayout < 1 {
+		return cfg, errors.New("MIN_PAYOUT must be at least 1")
 	}
 	if cfg.XenditSecretKey == "" && cfg.AppEnv == "production" {
 		return cfg, errors.New("XENDIT_SECRET_KEY is required in production")

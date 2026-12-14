@@ -32,7 +32,8 @@ var (
 func fresh(t *testing.T) {
 	t.Helper()
 	if _, err := pool.Exec(context.Background(),
-		`TRUNCATE users, listings, orders, order_events, payments, payment_events RESTART IDENTITY CASCADE`); err != nil {
+		`TRUNCATE users, listings, orders, order_events, payments, payment_events,
+			payouts, payout_events, ledger_accounts, ledger_transactions, ledger_entries RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 }
