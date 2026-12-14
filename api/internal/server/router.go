@@ -90,7 +90,8 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 
 	queries := db.New(pool)
 	tokens := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
-	authHandler := auth.NewHandler(auth.NewService(queries, tokens), tokens, cfg.CookieSecure)
+	authHandler := auth.NewHandler(auth.NewService(queries, tokens), tokens,
+		auth.CookieOptions{Secure: cfg.CookieSecure, CrossSite: cfg.CookieCrossSite})
 	listingHandler := listing.NewHandler(listing.NewService(queries))
 	simulatePayments := cfg.AppEnv == "development" && o.payments == nil
 	orderHandler := order.NewHandler(order.NewService(pool, cfg.OrderSettings()), simulatePayments)
