@@ -33,7 +33,7 @@ Phase 1 of 4 is in progress.
 - [x] Escrow with a double-entry ledger, platform fee, seller withdrawals through Xendit Payouts
 - [x] Background job for order deadlines: cancel unpaid orders, accept deliveries the buyer ignores
 - [x] Realtime chat per order over WebSocket, across API instances with Postgres LISTEN/NOTIFY
-- [ ] Admin dashboard
+- [x] Admin dashboard: totals, the books, orders (with history and chat for disputes), payments and payouts that need a person
 
 ## Run locally
 
@@ -84,6 +84,10 @@ Open **http://localhost:3001**. The browser calls the API on http://localhost:80
 | GET    | `/api/v1/wallet/entries` | seller | The seller's ledger history, newest first |
 | POST   | `/api/v1/payouts`       | seller | Withdraw: `amount`, `channel_code`, `account_number`, `account_holder_name` |
 | POST   | `/api/webhooks/xendit/payout` | `x-callback-token` | Xendit payout webhook |
+| GET    | `/api/v1/admin/overview` | admin | GMV, ledger balances, counts, and what needs attention |
+| GET    | `/api/v1/admin/orders`  | admin | Latest orders, `status=` to filter |
+| GET    | `/api/v1/admin/orders/:id` | admin | One order with its history and chat |
+| GET    | `/api/v1/admin/payments`, `/api/v1/admin/payouts` | admin | Latest payments and payouts, `status=` to filter |
 | GET    | `/api/v1/admin/ledger`  | admin | Every ledger account's balance, and whether debits equal credits |
 
 Errors always have the shape `{"error": {"code": "...", "message": "..."}}`. Validation errors add a message per field:
@@ -194,6 +198,16 @@ order: pending_payment ──pay──▶ paid  ◀── webhook (x-callback-to
 
 Locally, Xendit cannot reach `localhost`, so the status check picks up payments within about a minute. To receive webhooks locally, expose the API with a tunnel (for example `cloudflared tunnel --url http://localhost:8080`) and use that URL in the dashboard.
 
+## Admin dashboard
+
+`/admin` shows what an operator needs:
+- what buyers have paid (GMV), cash at Xendit, money held in escrow, fees earned, what is owed to sellers, and whether the books balance;
+- a **needs attention** list: payments that arrived after the order was cancelled (refund the buyer), failed payments, failed or returned payouts, and payouts still open after a day;
+- orders, payments and payouts, filterable by status;
+- each order's full history and chat, to settle disputes.
+
+Registration never creates admins. Promote an existing account instead: `make admin email=you@example.com` locally, or `/app/api promote-admin you@example.com` on the server. The user logs in again to get the new role.
+
 ## Realtime chat
 
 Buyer and seller talk on the order page. Messages are sent with a normal `POST` and arrive over a WebSocket.
@@ -261,6 +275,7 @@ api/
   internal/listing/   listing service and handlers
   internal/order/     order state machine, service and handlers
   internal/payment/   Xendit client, checkout, webhook handling, status checks
+  internal/admin/     admin dashboard endpoints
   internal/chat/      order chat: messages, WebSocket stream, Postgres LISTEN/NOTIFY hub
   internal/jobs/      background job for order deadlines
   internal/ledger/    double-entry ledger: posting rules and balances
@@ -273,7 +288,7 @@ api/
 web/
   src/app/            pages: /, /login, /register, /dashboard, /dashboard/listings,
                       /listings (search), /listings/[id] (server-rendered for SEO),
-                      /orders, /orders/[id], /dashboard/wallet
+                      /orders, /orders/[id], /dashboard/wallet, /admin, /admin/orders/[id]
   src/lib/api.ts      typed API client
 ```
 
@@ -284,6 +299,7 @@ make test                          # backend unit tests
 make test-integration              # API tests against a real Postgres (uses the escrow_test database)
 make migrate-new name=create_listings
 make sqlc                          # after changing queries/*.sql
+make admin email=you@example.com   # make a registered user an admin
 ```
 
 ## Security notes

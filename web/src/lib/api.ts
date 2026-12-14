@@ -176,6 +176,75 @@ export const chatApi = {
     `${API_URL.replace(/^http/, "ws")}/api/v1/orders/${orderId}/messages/ws?after=${after}`,
 };
 
+export type AdminOverview = {
+  gmv: number;
+  balanced: boolean;
+  users: { key: string; count: number }[];
+  orders: { key: OrderStatus; count: number }[];
+  accounts: { code: string; kind: string; balance: number }[];
+  attention: { refunds_required: number; payments_failed: number; payouts_failed: number; payouts_stuck: number };
+};
+
+export type AdminOrder = {
+  id: string;
+  title: string;
+  amount: number;
+  platform_fee: number;
+  status: OrderStatus;
+  created_at: string;
+  updated_at: string;
+  buyer_name: string;
+  buyer_email: string;
+  seller_name: string;
+  seller_email: string;
+};
+
+export type AdminPayment = {
+  id: string;
+  order_id: string;
+  order_title: string;
+  provider: string;
+  provider_ref: string | null;
+  amount: number;
+  status: PaymentStatus;
+  payment_method: string | null;
+  failure_reason: string | null;
+  created_at: string;
+  paid_at: string | null;
+};
+
+export type AdminPayout = {
+  id: string;
+  seller_id: string;
+  seller_name: string;
+  seller_email: string;
+  amount: number;
+  channel_code: string;
+  account_number: string;
+  account_holder_name: string;
+  provider_ref: string | null;
+  status: PayoutStatus;
+  failure_code: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdminOrderDetail = {
+  order: Omit<Order, "my_role" | "payment_due_at" | "auto_completes_at">;
+  events: (OrderEvent & { actor_id: string | null })[];
+  messages: ChatMessage[];
+};
+
+const statusQuery = (status: string) => (status ? `?status=${encodeURIComponent(status)}` : "");
+
+export const adminApi = {
+  overview: () => apiFetch<AdminOverview>("/admin/overview"),
+  orders: (status = "") => apiFetch<{ items: AdminOrder[] }>(`/admin/orders${statusQuery(status)}`),
+  order: (id: string) => apiFetch<AdminOrderDetail>(`/admin/orders/${id}`),
+  payments: (status = "") => apiFetch<{ items: AdminPayment[] }>(`/admin/payments${statusQuery(status)}`),
+  payouts: (status = "") => apiFetch<{ items: AdminPayout[] }>(`/admin/payouts${statusQuery(status)}`),
+};
+
 export type Wallet = {
   /** Can be withdrawn now. */
   available: number;

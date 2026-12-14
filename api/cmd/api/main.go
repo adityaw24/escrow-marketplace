@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,25 +12,108 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/joho/godotenv"
+	"github.com/pressly/goose/v3"
 
 	"escrow-marketplace/api/internal/chat"
 	"escrow-marketplace/api/internal/config"
+	"escrow-marketplace/api/internal/db"
 	"escrow-marketplace/api/internal/jobs"
 	"escrow-marketplace/api/internal/payment"
 	"escrow-marketplace/api/internal/payout"
 	"escrow-marketplace/api/internal/server"
+	"escrow-marketplace/api/migrations"
 )
+
+const usage = `usage: api [command]
+
+  serve                  run the API (the default)
+  migrate                apply database migrations
+  promote-admin <email>  give an existing user the admin role`
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
-	if err := run(); err != nil {
+	var err error
+	switch cmd := arg(1); cmd {
+	case "", "serve":
+		err = serve()
+	case "migrate":
+		err = migrate()
+	case "promote-admin":
+		err = promoteAdmin(arg(2))
+	default:
+		err = fmt.Errorf("unknown command %q\n%s", cmd, usage)
+	}
+	if err != nil {
 		slog.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run() error {
+func arg(i int) string {
+	if len(os.Args) > i {
+		return os.Args[i]
+	}
+	return ""
+}
+
+// databaseURL reads DATABASE_URL without the rest of the config, so
+// maintenance commands do not need the API's secrets.
+func databaseURL() (string, error) {
+	_ = godotenv.Load()
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		return "", errors.New("DATABASE_URL is not set")
+	}
+	return url, nil
+}
+
+func migrate() error {
+	url, err := databaseURL()
+	if err != nil {
+		return err
+	}
+	sqlDB, err := sql.Open("pgx", url)
+	if err != nil {
+		return err
+	}
+	defer sqlDB.Close()
+	goose.SetBaseFS(migrations.FS)
+	if err := goose.SetDialect("postgres"); err != nil {
+		return err
+	}
+	return goose.Up(sqlDB, ".")
+}
+
+func promoteAdmin(email string) error {
+	if email == "" {
+		return errors.New(usage)
+	}
+	url, err := databaseURL()
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(ctx)
+	id, err := db.New(conn).PromoteToAdmin(ctx, email)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("no user with email %s: register first, then promote", email)
+	}
+	if err != nil {
+		return err
+	}
+	slog.Info("user is now an admin; they must log in again", "email", email, "user_id", id)
+	return nil
+}
+
+func serve() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err

@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"escrow-marketplace/api/internal/admin"
 	"escrow-marketplace/api/internal/auth"
 	"escrow-marketplace/api/internal/chat"
 	"escrow-marketplace/api/internal/config"
@@ -147,7 +148,8 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 		if cfg.ChatMessagesPerMinute > 0 {
 			chatLimit = middleware.NewKeyedLimiter(cfg.ChatMessagesPerMinute/60, cfg.ChatBurst)
 		}
-		chatHandler := chat.NewHandler(chat.NewService(pool), o.chatHub, chatLimit, cfg.CORSOrigins)
+		chatService := chat.NewService(pool)
+		chatHandler := chat.NewHandler(chatService, o.chatHub, chatLimit, cfg.CORSOrigins)
 		protected.GET("/orders/:id/messages", chatHandler.List)
 		protected.POST("/orders/:id/messages", chatHandler.Send)
 		protected.GET("/orders/:id/messages/ws", chatHandler.Stream)
@@ -172,7 +174,14 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 		seller.GET("/wallet/entries", payoutHandler.Entries)
 		seller.POST("/payouts", payoutHandler.Create)
 
-		protected.GET("/admin/ledger", auth.RequireRole("admin"), payoutHandler.LedgerBalances)
+		adminHandler := admin.NewHandler(queries, chatService)
+		adm := protected.Group("/admin", auth.RequireRole("admin"))
+		adm.GET("/overview", adminHandler.Overview)
+		adm.GET("/orders", adminHandler.Orders)
+		adm.GET("/orders/:id", adminHandler.Order)
+		adm.GET("/payments", adminHandler.Payments)
+		adm.GET("/payouts", adminHandler.Payouts)
+		adm.GET("/ledger", payoutHandler.LedgerBalances)
 
 		seller.GET("/me/listings", listingHandler.Mine)
 		seller.POST("/listings", listingHandler.Create)
