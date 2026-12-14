@@ -6,23 +6,26 @@ import { useEffect, useState } from "react";
 import { StatusBadge } from "@/components/status-badge";
 import {
   adminApi,
+  API_URL,
   ApiError,
   type AdminOrder,
   type AdminOverview,
   type AdminPayment,
   type AdminPayout,
+  type ProviderEvent,
 } from "@/lib/api";
 import { ORDER_STATUS, formatDateTime, formatRupiah } from "@/lib/format";
 
 import { AccessMessage, useAdmin } from "./use-admin";
 
-type Tab = "overview" | "orders" | "payments" | "payouts";
+type Tab = "overview" | "orders" | "payments" | "payouts" | "webhooks";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "orders", label: "Orders" },
   { id: "payments", label: "Payments" },
   { id: "payouts", label: "Payouts" },
+  { id: "webhooks", label: "Webhooks" },
 ];
 
 const ACCOUNT_LABEL: Record<string, string> = {
@@ -64,6 +67,7 @@ export default function AdminPage() {
       {tab === "orders" && <Orders />}
       {tab === "payments" && <Payments />}
       {tab === "payouts" && <Payouts />}
+      {tab === "webhooks" && <Webhooks />}
     </main>
   );
 }
@@ -321,6 +325,146 @@ function Payouts() {
         </Table>
       )}
     </section>
+  );
+}
+
+const WEBHOOKS = [
+  {
+    kind: "invoice" as const,
+    setting: "Invoices paid",
+    url: `${API_URL}/api/webhooks/xendit/invoice`,
+    why: "Marks an order as paid the moment the buyer pays.",
+  },
+  {
+    kind: "payout" as const,
+    setting: "Payouts (disbursement status)",
+    url: `${API_URL}/api/webhooks/xendit/payout`,
+    why: "Tells the API a payout succeeded or failed; it then confirms with Xendit.",
+  },
+];
+
+const SOURCE_LABEL: Record<ProviderEvent["source"], string> = {
+  webhook: "Webhook",
+  status_check: "Status check",
+  create: "Created",
+};
+
+function Webhooks() {
+  const [source, setSource] = useState("");
+  const { data, error } = useLoad(() => adminApi.webhooks(source), [source]);
+  return (
+    <div className="space-y-8">
+      <section>
+        <h2 className="mb-1 font-medium">Xendit webhook URLs</h2>
+        <p className="mb-4 text-sm opacity-70">
+          In the Xendit dashboard, open <strong>Settings → Webhooks</strong> (test or live mode, matching the API key),
+          paste each URL, and press <strong>Test and save</strong>. The verification token shown there must equal the
+          API&apos;s <code>XENDIT_CALLBACK_TOKEN</code>; deliveries with any other token are refused with 401. Without
+          webhooks the API still checks Xendit every minute, and the payment return page checks at once, so they are the
+          fast path, not the only one.
+        </p>
+        <ul className="space-y-3">
+          {WEBHOOKS.map((w) => {
+            const last = data?.last_webhook[w.kind];
+            return (
+              <li key={w.kind} className="rounded-xl border border-black/10 p-4 dark:border-white/15">
+                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-sm font-medium">{w.setting}</span>
+                  <span className={`text-xs ${data && !last ? "text-amber-700 dark:text-amber-400" : "opacity-60"}`}>
+                    {!data ? "…" : last ? `Last received ${formatDateTime(last)}` : "No webhook received yet"}
+                  </span>
+                </div>
+                <CopyField value={w.url} />
+                <p className="mt-2 text-xs opacity-60">{w.why}</p>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <section>
+        <h2 className="mb-1 font-medium">Recent notifications</h2>
+        <p className="mb-4 text-sm opacity-70">
+          Every status Xendit reported, by webhook or by the API&apos;s own status check. A repeated delivery of the
+          same status is stored once. Xendit&apos;s test delivery shows up as an invoice with no order.
+        </p>
+        <label className="mb-4 flex items-center gap-2 text-sm">
+          Source
+          <select value={source} onChange={(e) => setSource(e.target.value)} className={selectClass}>
+            <option value="">All</option>
+            {Object.entries(SOURCE_LABEL).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!data ? (
+          <Loading error={error} />
+        ) : (
+          <Table empty={data.items.length === 0}>
+            <thead>
+              <tr>
+                <th>Received</th>
+                <th>Kind</th>
+                <th>Xendit reference</th>
+                <th>Status</th>
+                <th>Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((e, i) => (
+                <tr
+                  key={`${e.kind}-${e.reference}-${e.status}-${i}`}
+                  className="border-t border-black/10 dark:border-white/15"
+                >
+                  <td className="whitespace-nowrap opacity-70">{formatDateTime(e.received_at)}</td>
+                  <td className="capitalize">{e.kind}</td>
+                  <td className="font-mono text-xs">
+                    {e.order_id ? (
+                      <Link href={`/admin/orders/${e.order_id}`} className="underline">
+                        {e.reference}
+                      </Link>
+                    ) : (
+                      e.reference
+                    )}
+                  </td>
+                  <td>{e.status}</td>
+                  <td>{SOURCE_LABEL[e.source] ?? e.source}</td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function CopyField({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard blocked: the text is selectable anyway.
+    }
+  }
+  return (
+    <div className="flex gap-2">
+      <input
+        readOnly
+        value={value}
+        onFocus={(e) => e.currentTarget.select()}
+        className="min-w-0 flex-1 rounded-md border border-black/15 bg-transparent px-2 py-1 font-mono text-xs dark:border-white/20"
+        aria-label="Webhook URL"
+      />
+      <button onClick={copy} className="rounded-md border border-black/15 px-3 py-1 text-xs dark:border-white/20">
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
   );
 }
 

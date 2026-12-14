@@ -104,6 +104,7 @@ Open **http://localhost:3001**. The browser calls the API on http://localhost:80
 | GET    | `/api/v1/admin/orders`  | admin | Latest orders, `status=` to filter |
 | GET    | `/api/v1/admin/orders/:id` | admin | One order with its history and chat |
 | GET    | `/api/v1/admin/payments`, `/api/v1/admin/payouts` | admin | Latest payments and payouts, `status=` to filter |
+| GET    | `/api/v1/admin/webhooks` | admin | When each Xendit webhook last arrived, and the latest invoice and payout notifications, `source=webhook\|status_check\|create` to filter |
 | GET    | `/api/v1/admin/ledger`  | admin | Every ledger account's balance, and whether debits equal credits |
 
 Errors always have the shape `{"error": {"code": "...", "message": "..."}}`. Validation errors add a message per field:
@@ -260,6 +261,7 @@ Locally, Xendit cannot reach `localhost`. The return page confirms a payment as 
 - a **needs attention** list: payments that arrived after the order was cancelled (refund the buyer), failed payments, failed or returned payouts, and payouts still open after a day;
 - orders, payments and payouts, filterable by status;
 - each order's full history and chat, to settle disputes.
+- a **Webhooks** tab with the two URLs to paste into the Xendit dashboard (with a copy button), when each webhook last arrived, and every status Xendit reported, by webhook or status check. "No webhook received yet" means the dashboard URL or token is not set up.
 
 Registration never creates admins. Promote an existing account instead: `make admin email=you@example.com` locally, or `/app/api promote-admin you@example.com` on the server. The user logs in again to get the new role.
 

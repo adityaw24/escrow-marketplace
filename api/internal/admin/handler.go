@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -95,12 +96,17 @@ var (
 
 // statusFilter reads ?status=, refusing values that are not in allowed.
 func statusFilter(c *gin.Context, allowed []string) (*string, bool) {
-	s := c.Query("status")
+	return queryFilter(c, "status", allowed)
+}
+
+// queryFilter reads the ?name= filter, refusing values that are not in allowed.
+func queryFilter(c *gin.Context, name string, allowed []string) (*string, bool) {
+	s := c.Query(name)
 	if s == "" {
 		return nil, true
 	}
 	if !slices.Contains(allowed, s) {
-		httpx.BadRequest(c, "unknown status")
+		httpx.BadRequest(c, "unknown "+name)
 		return nil, false
 	}
 	return &s, true
@@ -174,6 +180,46 @@ func (h *Handler) Payouts(c *gin.Context) {
 		rows[i].AccountNumber = mask(rows[i].AccountNumber)
 	}
 	c.JSON(http.StatusOK, gin.H{"items": nonNil(rows)})
+}
+
+var eventSources = []string{"webhook", "status_check", "create"}
+
+// Webhooks handles GET /admin/webhooks?source=: when each webhook last
+// arrived, and the latest notifications about invoices and payouts. It shows
+// whether the URLs in the Xendit dashboard are set up and reaching the API.
+func (h *Handler) Webhooks(c *gin.Context) {
+	source, ok := queryFilter(c, "source", eventSources)
+	if !ok {
+		return
+	}
+	ctx := c.Request.Context()
+	invoice, err := lastWebhook(h.q.AdminLastInvoiceWebhook(ctx))
+	if h.failed(c, err, "last invoice webhook") {
+		return
+	}
+	payout, err := lastWebhook(h.q.AdminLastPayoutWebhook(ctx))
+	if h.failed(c, err, "last payout webhook") {
+		return
+	}
+	rows, err := h.q.AdminListProviderEvents(ctx, source)
+	if h.failed(c, err, "list provider events") {
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"last_webhook": gin.H{"invoice": invoice, "payout": payout},
+		"items":        nonNil(rows),
+	})
+}
+
+// lastWebhook turns "no rows" into nil: that webhook never arrived.
+func lastWebhook(t time.Time, err error) (*time.Time, error) {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
 }
 
 func mask(account string) string {

@@ -6,8 +6,7 @@ export type User = {
   created_at: string;
 };
 
-export type Category =
-  "design" | "development" | "writing" | "marketing" | "video" | "other";
+export type Category = "design" | "development" | "writing" | "marketing" | "video" | "other";
 export type ListingStatus = "active" | "paused" | "archived";
 
 export type Listing = {
@@ -24,17 +23,9 @@ export type Listing = {
   updated_at: string;
 };
 
-export type ListingInput = Pick<
-  Listing,
-  "title" | "description" | "category" | "price" | "delivery_days"
->;
+export type ListingInput = Pick<Listing, "title" | "description" | "category" | "price" | "delivery_days">;
 
-export type Page<T> = {
-  items: T[];
-  page: number;
-  page_size: number;
-  total: number;
-};
+export type Page<T> = { items: T[]; page: number; page_size: number; total: number };
 
 export class ApiError extends Error {
   constructor(
@@ -50,15 +41,11 @@ export class ApiError extends Error {
 
 // The API lives on its own origin (in production a subdomain such as
 // https://api.yourdomain.com). NEXT_PUBLIC_ values are inlined at build time.
-export const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
 // apiFetch calls the Go API from the browser. credentials: "include" sends the
 // httpOnly session cookie, which the API sets on its own domain.
-export async function apiFetch<T>(
-  path: string,
-  init: RequestInit = {},
-): Promise<T> {
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_URL}/api/v1${path}`, {
     ...init,
     credentials: "include",
@@ -80,21 +67,10 @@ export async function apiFetch<T>(
 }
 
 export const authApi = {
-  register: (input: {
-    email: string;
-    name: string;
-    password: string;
-    role: "buyer" | "seller";
-  }) =>
-    apiFetch<{ user: User }>("/auth/register", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+  register: (input: { email: string; name: string; password: string; role: "buyer" | "seller" }) =>
+    apiFetch<{ user: User }>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
   login: (input: { email: string; password: string }) =>
-    apiFetch<{ user: User }>("/auth/login", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    apiFetch<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify(input) }),
   logout: () => apiFetch<void>("/auth/logout", { method: "POST" }),
   me: () => apiFetch<{ user: User }>("/me"),
 };
@@ -102,31 +78,14 @@ export const authApi = {
 export const listingsApi = {
   mine: () => apiFetch<{ items: Listing[] }>("/me/listings"),
   create: (input: ListingInput) =>
-    apiFetch<{ listing: Listing }>("/listings", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
-  update: (
-    id: string,
-    input: Partial<ListingInput> & { status?: "active" | "paused" },
-  ) =>
-    apiFetch<{ listing: Listing }>(`/listings/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(input),
-    }),
-  archive: (id: string) =>
-    apiFetch<void>(`/listings/${id}`, { method: "DELETE" }),
+    apiFetch<{ listing: Listing }>("/listings", { method: "POST", body: JSON.stringify(input) }),
+  update: (id: string, input: Partial<ListingInput> & { status?: "active" | "paused" }) =>
+    apiFetch<{ listing: Listing }>(`/listings/${id}`, { method: "PATCH", body: JSON.stringify(input) }),
+  archive: (id: string) => apiFetch<void>(`/listings/${id}`, { method: "DELETE" }),
 };
 
-export type OrderStatus =
-  | "pending_payment"
-  | "paid"
-  | "in_progress"
-  | "delivered"
-  | "completed"
-  | "cancelled";
-export type OrderAction =
-  "pay" | "cancel" | "start" | "deliver" | "request_revision" | "accept";
+export type OrderStatus = "pending_payment" | "paid" | "in_progress" | "delivered" | "completed" | "cancelled";
+export type OrderAction = "pay" | "cancel" | "start" | "deliver" | "request_revision" | "accept";
 
 export type Order = {
   id: string;
@@ -162,11 +121,7 @@ export type OrderEvent = {
   created_at: string;
 };
 
-export type OrderDetail = {
-  order: Order;
-  available_actions: OrderAction[];
-  events: OrderEvent[];
-};
+export type OrderDetail = { order: Order; available_actions: OrderAction[]; events: OrderEvent[] };
 
 export const ordersApi = {
   create: (listingId: string, requirements: string) =>
@@ -177,17 +132,13 @@ export const ordersApi = {
   mine: () => apiFetch<{ items: Order[] }>("/me/orders"),
   get: (id: string) => apiFetch<OrderDetail>(`/orders/${id}`),
   act: (id: string, action: OrderAction, note = "") =>
-    apiFetch<{ order: Order; available_actions: OrderAction[] }>(
-      `/orders/${id}/actions`,
-      {
-        method: "POST",
-        body: JSON.stringify({ action, note }),
-      },
-    ),
+    apiFetch<{ order: Order; available_actions: OrderAction[] }>(`/orders/${id}/actions`, {
+      method: "POST",
+      body: JSON.stringify({ action, note }),
+    }),
 };
 
-export type PaymentStatus =
-  "pending" | "paid" | "expired" | "failed" | "refund_required";
+export type PaymentStatus = "pending" | "paid" | "expired" | "failed" | "refund_required";
 
 export type Payment = {
   id: string;
@@ -202,18 +153,11 @@ export type Payment = {
 
 export const paymentsApi = {
   /** Resolves to null when there is no payment yet. Rejects with 404 if online payments are off. */
-  get: (orderId: string) =>
-    apiFetch<{ payment: Payment | null }>(`/orders/${orderId}/payment`),
-  checkout: (orderId: string) =>
-    apiFetch<{ payment: Payment }>(`/orders/${orderId}/payment`, {
-      method: "POST",
-    }),
+  get: (orderId: string) => apiFetch<{ payment: Payment | null }>(`/orders/${orderId}/payment`),
+  checkout: (orderId: string) => apiFetch<{ payment: Payment }>(`/orders/${orderId}/payment`, { method: "POST" }),
   /** Like get, but an open payment is first checked with Xendit (at most every few seconds). */
   refresh: (orderId: string) =>
-    apiFetch<{ payment: Payment | null }>(
-      `/orders/${orderId}/payment/refresh`,
-      { method: "POST" },
-    ),
+    apiFetch<{ payment: Payment | null }>(`/orders/${orderId}/payment/refresh`, { method: "POST" }),
 };
 
 export type ChatMessage = {
@@ -227,14 +171,9 @@ export type ChatMessage = {
 
 export const chatApi = {
   list: (orderId: string, after = 0) =>
-    apiFetch<{ items: ChatMessage[] }>(
-      `/orders/${orderId}/messages?after=${after}`,
-    ),
+    apiFetch<{ items: ChatMessage[] }>(`/orders/${orderId}/messages?after=${after}`),
   send: (orderId: string, body: string) =>
-    apiFetch<{ id: number }>(`/orders/${orderId}/messages`, {
-      method: "POST",
-      body: JSON.stringify({ body }),
-    }),
+    apiFetch<{ id: number }>(`/orders/${orderId}/messages`, { method: "POST", body: JSON.stringify({ body }) }),
   /** WebSocket URL for the live stream; the session cookie goes with the handshake. */
   streamUrl: (orderId: string, after: number) =>
     `${API_URL.replace(/^http/, "ws")}/api/v1/orders/${orderId}/messages/ws?after=${after}`,
@@ -246,12 +185,7 @@ export type AdminOverview = {
   users: { key: string; count: number }[];
   orders: { key: OrderStatus; count: number }[];
   accounts: { code: string; kind: string; balance: number }[];
-  attention: {
-    refunds_required: number;
-    payments_failed: number;
-    payouts_failed: number;
-    payouts_stuck: number;
-  };
+  attention: { refunds_required: number; payments_failed: number; payouts_failed: number; payouts_stuck: number };
 };
 
 export type AdminOrder = {
@@ -298,26 +232,36 @@ export type AdminPayout = {
   updated_at: string;
 };
 
+export type ProviderEvent = {
+  kind: "invoice" | "payout";
+  reference: string;
+  status: string;
+  source: "webhook" | "status_check" | "create";
+  received_at: string;
+  order_id: string | null;
+};
+
+export type AdminWebhooks = {
+  last_webhook: { invoice: string | null; payout: string | null };
+  items: ProviderEvent[];
+};
+
 export type AdminOrderDetail = {
   order: Omit<Order, "my_role" | "payment_due_at" | "auto_completes_at">;
   events: (OrderEvent & { actor_id: string | null })[];
   messages: ChatMessage[];
 };
 
-const statusQuery = (status: string) =>
-  status ? `?status=${encodeURIComponent(status)}` : "";
+const statusQuery = (status: string) => (status ? `?status=${encodeURIComponent(status)}` : "");
 
 export const adminApi = {
   overview: () => apiFetch<AdminOverview>("/admin/overview"),
-  orders: (status = "") =>
-    apiFetch<{ items: AdminOrder[] }>(`/admin/orders${statusQuery(status)}`),
+  orders: (status = "") => apiFetch<{ items: AdminOrder[] }>(`/admin/orders${statusQuery(status)}`),
   order: (id: string) => apiFetch<AdminOrderDetail>(`/admin/orders/${id}`),
-  payments: (status = "") =>
-    apiFetch<{ items: AdminPayment[] }>(
-      `/admin/payments${statusQuery(status)}`,
-    ),
-  payouts: (status = "") =>
-    apiFetch<{ items: AdminPayout[] }>(`/admin/payouts${statusQuery(status)}`),
+  payments: (status = "") => apiFetch<{ items: AdminPayment[] }>(`/admin/payments${statusQuery(status)}`),
+  payouts: (status = "") => apiFetch<{ items: AdminPayout[] }>(`/admin/payouts${statusQuery(status)}`),
+  webhooks: (source = "") =>
+    apiFetch<AdminWebhooks>(`/admin/webhooks${source ? `?source=${encodeURIComponent(source)}` : ""}`),
 };
 
 export type Wallet = {
@@ -330,16 +274,9 @@ export type Wallet = {
   paid_out: number;
 };
 
-export type PayoutChannel = {
-  code: string;
-  name: string;
-  category: "BANK" | "EWALLET";
-  min: number;
-  max: number;
-};
+export type PayoutChannel = { code: string; name: string; category: "BANK" | "EWALLET"; min: number; max: number };
 
-export type PayoutStatus =
-  "pending" | "processing" | "succeeded" | "failed" | "reversed";
+export type PayoutStatus = "pending" | "processing" | "succeeded" | "failed" | "reversed";
 
 export type Payout = {
   id: string;
@@ -357,11 +294,7 @@ export type Payout = {
 
 export type LedgerEntry = {
   id: number;
-  kind:
-    | "escrow_released"
-    | "payout_requested"
-    | "payout_failed"
-    | "payout_reversed";
+  kind: "escrow_released" | "payout_requested" | "payout_failed" | "payout_reversed";
   /** Positive: money in. Negative: money out. */
   amount: number;
   order_id: string | null;
@@ -389,8 +322,5 @@ export const walletApi = {
   get: () => apiFetch<WalletDetail>("/wallet"),
   entries: () => apiFetch<{ items: LedgerEntry[] }>("/wallet/entries"),
   withdraw: (input: PayoutInput) =>
-    apiFetch<{ payout: Payout }>("/payouts", {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    apiFetch<{ payout: Payout }>("/payouts", { method: "POST", body: JSON.stringify(input) }),
 };

@@ -41,6 +41,28 @@ func (q *Queries) AdminAttention(ctx context.Context) (AdminAttentionRow, error)
 	return i, err
 }
 
+const adminLastInvoiceWebhook = `-- name: AdminLastInvoiceWebhook :one
+SELECT received_at FROM payment_events WHERE source = 'webhook' ORDER BY received_at DESC LIMIT 1
+`
+
+func (q *Queries) AdminLastInvoiceWebhook(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, adminLastInvoiceWebhook)
+	var received_at time.Time
+	err := row.Scan(&received_at)
+	return received_at, err
+}
+
+const adminLastPayoutWebhook = `-- name: AdminLastPayoutWebhook :one
+SELECT received_at FROM payout_events WHERE source = 'webhook' ORDER BY received_at DESC LIMIT 1
+`
+
+func (q *Queries) AdminLastPayoutWebhook(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, adminLastPayoutWebhook)
+	var received_at time.Time
+	err := row.Scan(&received_at)
+	return received_at, err
+}
+
 const adminListOrders = `-- name: AdminListOrders :many
 SELECT o.id, o.title, o.amount, o.platform_fee, o.status, o.created_at, o.updated_at,
        b.name AS buyer_name, b.email AS buyer_email, s.name AS seller_name, s.email AS seller_email
@@ -203,6 +225,59 @@ func (q *Queries) AdminListPayouts(ctx context.Context, status *string) ([]Admin
 			&i.FailureCode,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const adminListProviderEvents = `-- name: AdminListProviderEvents :many
+SELECT 'invoice'::TEXT AS kind, e.provider_ref AS reference, e.status, e.source, e.received_at, p.order_id
+FROM payment_events e
+LEFT JOIN payments p ON p.provider = e.provider AND p.provider_ref = e.provider_ref
+WHERE $1::TEXT IS NULL OR e.source = $1
+UNION ALL
+SELECT 'payout', COALESCE(po.provider_ref, po.id::TEXT), e.status, e.source, e.received_at, NULL
+FROM payout_events e
+JOIN payouts po ON po.id = e.payout_id
+WHERE $1::TEXT IS NULL OR e.source = $1
+ORDER BY received_at DESC
+LIMIT 100
+`
+
+type AdminListProviderEventsRow struct {
+	Kind       string     `json:"kind"`
+	Reference  string     `json:"reference"`
+	Status     string     `json:"status"`
+	Source     string     `json:"source"`
+	ReceivedAt time.Time  `json:"received_at"`
+	OrderID    *uuid.UUID `json:"order_id"`
+}
+
+// Notifications about invoices and payouts, newest first: webhooks, status
+// checks, and the payout create call. Payloads are left out: they can hold
+// the payer's details.
+func (q *Queries) AdminListProviderEvents(ctx context.Context, source *string) ([]AdminListProviderEventsRow, error) {
+	rows, err := q.db.Query(ctx, adminListProviderEvents, source)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []AdminListProviderEventsRow
+	for rows.Next() {
+		var i AdminListProviderEventsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.Reference,
+			&i.Status,
+			&i.Source,
+			&i.ReceivedAt,
+			&i.OrderID,
 		); err != nil {
 			return nil, err
 		}
