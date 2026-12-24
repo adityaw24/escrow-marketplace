@@ -1,3 +1,5 @@
+import { setSession } from "./session";
+
 export type User = {
   id: string;
   email: string;
@@ -65,7 +67,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   const res = await fetch(`${API_URL}/api/v1${path}`, {
     ...init,
     credentials: "include",
-    headers: { "Content-Type": "application/json", ...init.headers },
+    // Content-Type only when there is a body: a plain GET then needs no CORS preflight.
+    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
   });
 
   if (res.status === 204) return undefined as T;
@@ -95,11 +98,11 @@ export const authApi = {
     apiFetch<{ user: User; verify_via: VerifyVia }>("/auth/register", { method: "POST", body: JSON.stringify(input) }),
   verificationMethods: () => apiFetch<{ email: boolean; whatsapp: boolean }>("/auth/verification-methods"),
   login: (input: { email: string; password: string }) =>
-    apiFetch<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify(input) }),
-  logout: () => apiFetch<void>("/auth/logout", { method: "POST" }),
+    signedIn(apiFetch<{ user: User }>("/auth/login", { method: "POST", body: JSON.stringify(input) })),
+  logout: () => apiFetch<void>("/auth/logout", { method: "POST" }).finally(() => setSession(null)),
   /** Confirms the address from an emailed link and logs the user in. */
   verifyEmail: (token: string) =>
-    apiFetch<{ user: User }>("/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) }),
+    signedIn(apiFetch<{ user: User }>("/auth/verify-email", { method: "POST", body: JSON.stringify({ token }) })),
   /** Always accepted, so it reveals nothing about which addresses have accounts. */
   resendVerification: (email: string) =>
     apiFetch<{ message: string }>("/auth/resend-verification", { method: "POST", body: JSON.stringify({ email }) }),
@@ -108,9 +111,22 @@ export const authApi = {
     apiFetch<{ message: string }>("/auth/whatsapp/send-code", { method: "POST", body: JSON.stringify({ email }) }),
   /** Checks the six-digit WhatsApp code and logs the user in. */
   verifyWhatsApp: (email: string, code: string) =>
-    apiFetch<{ user: User }>("/auth/whatsapp/verify", { method: "POST", body: JSON.stringify({ email, code }) }),
-  me: () => apiFetch<{ user: User }>("/me"),
+    signedIn(apiFetch<{ user: User }>("/auth/whatsapp/verify", { method: "POST", body: JSON.stringify({ email, code }) })),
+  /** The signed-in user. Also keeps the header's session hint in step: a 401 marks the browser signed out. */
+  me: () =>
+    signedIn(apiFetch<{ user: User }>("/me")).catch((err) => {
+      if (err instanceof ApiError && err.status === 401) setSession(null);
+      throw err;
+    }),
 };
+
+// signedIn records the user from any response that proves a live session.
+function signedIn(request: Promise<{ user: User }>): Promise<{ user: User }> {
+  return request.then((res) => {
+    setSession(res.user);
+    return res;
+  });
+}
 
 export const listingsApi = {
   mine: () => apiFetch<{ items: Listing[] }>("/me/listings"),

@@ -34,7 +34,8 @@ const usage = `usage: api [command]
 
   serve                  run the API (the default)
   migrate                apply database migrations
-  promote-admin <email>  give an existing user the admin role`
+  promote-admin <email>  give an existing user the admin role
+  seed-demo              create the demo accounts and listings (not in production)`
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
@@ -46,6 +47,8 @@ func main() {
 		err = migrate()
 	case "promote-admin":
 		err = promoteAdmin(arg(2))
+	case "seed-demo":
+		err = seedDemo()
 	default:
 		err = fmt.Errorf("unknown command %q\n%s", cmd, usage)
 	}

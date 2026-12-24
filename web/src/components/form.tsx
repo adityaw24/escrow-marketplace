@@ -1,6 +1,14 @@
 import type { InputHTMLAttributes, ReactNode } from "react";
 
-import { Alert, Button, Card, cn } from "./ui";
+import { CheckIcon, ShieldIcon } from "./icons";
+import { PasswordInput } from "./password-input";
+import { Alert, Button, cn } from "./ui";
+
+const AUTH_POINTS = [
+  "Payments held in escrow until you accept the work",
+  "Real-time chat with the seller inside every order",
+  "Sellers withdraw to any Indonesian bank or e-wallet",
+];
 
 export function AuthCard({
   title,
@@ -12,13 +20,40 @@ export function AuthCard({
   children: ReactNode;
 }) {
   return (
-    <main className="flex flex-1 items-center justify-center px-4 py-12 sm:py-20">
-      <div className="w-full max-w-md">
-        <Card className="p-6 sm:p-8">
-          <h1 className="text-xl font-bold tracking-tight">{title}</h1>
-          {description && <p className="mt-1 text-sm text-muted">{description}</p>}
-          <div className="mt-6">{children}</div>
-        </Card>
+    <main className="relative flex flex-1 items-center justify-center overflow-hidden px-4 py-12 sm:py-16">
+      <div aria-hidden className="bg-glow absolute inset-0 -z-10" />
+      <div aria-hidden className="bg-grid absolute inset-0 -z-10" />
+      <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl border border-line bg-surface shadow-2xl shadow-indigo-950/15 lg:grid-cols-2">
+        <aside className="relative hidden overflow-hidden bg-gradient-to-br from-indigo-600 via-violet-600 to-fuchsia-600 p-10 text-white lg:flex lg:flex-col">
+          <div aria-hidden className="bg-stripes absolute inset-0 opacity-60" />
+          <div aria-hidden className="absolute -right-20 -bottom-20 size-72 rounded-full bg-white/15 blur-3xl" />
+          <div className="relative flex items-center gap-2.5 font-bold">
+            <span className="grid size-9 place-items-center rounded-xl bg-white/20 ring-1 ring-white/30">
+              <ShieldIcon size={17} />
+            </span>
+            Escrow Marketplace
+          </div>
+          <div className="relative mt-auto">
+            <p className="text-3xl leading-tight font-extrabold tracking-tight text-balance">
+              No delivery, no payout. Every order is protected.
+            </p>
+            <ul className="mt-6 space-y-3 text-sm text-white/90">
+              {AUTH_POINTS.map((p) => (
+                <li key={p} className="flex items-start gap-2.5">
+                  <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-white/25">
+                    <CheckIcon size={12} />
+                  </span>
+                  {p}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
+        <div className="p-6 sm:p-10">
+          <h1 className="text-2xl font-extrabold tracking-tight">{title}</h1>
+          {description && <p className="mt-1.5 text-sm text-muted">{description}</p>}
+          <div className="mt-7">{children}</div>
+        </div>
       </div>
     </main>
   );
@@ -68,7 +103,11 @@ export function Field({
 }: { label: string; hint?: ReactNode; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <FormField label={label} hint={hint} error={error}>
-      <input {...props} aria-invalid={error ? true : undefined} className={inputClass} />
+      {props.type === "password" ? (
+        <PasswordInput {...props} aria-invalid={error ? true : undefined} className={inputClass} />
+      ) : (
+        <input {...props} aria-invalid={error ? true : undefined} className={inputClass} />
+      )}
     </FormField>
   );
 }

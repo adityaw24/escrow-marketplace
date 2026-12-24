@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 
 import { FormError, textareaClass } from "@/components/form";
 import { ChatIcon } from "@/components/icons";
-import { Button, Card } from "@/components/ui";
+import { Button } from "@/components/ui";
 import { ApiError, chatApi, type ChatMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 
@@ -95,10 +95,12 @@ export function ChatPanel({ orderId, myId, closed }: { orderId: string; myId: st
   }
 
   return (
-    <Card as="section" className="overflow-hidden">
-      <header className="flex items-center justify-between border-b border-line px-5 py-3">
-        <h2 className="flex items-center gap-2 font-semibold">
-          <ChatIcon size={16} className="text-muted" />
+    <section className="overflow-hidden rounded-3xl border border-line bg-surface shadow-sm">
+      <header className="flex items-center justify-between border-b border-line px-5 py-4">
+        <h2 className="flex items-center gap-2.5 font-semibold">
+          <span className="grid size-8 place-items-center rounded-lg bg-brand-soft text-brand-text">
+            <ChatIcon size={16} />
+          </span>
           Messages
         </h2>
         <span className="flex items-center gap-1.5 text-xs font-medium text-muted">
@@ -113,7 +115,13 @@ export function ChatPanel({ orderId, myId, closed }: { orderId: string; myId: st
 
       <div className="max-h-96 min-h-40 space-y-3 overflow-y-auto bg-subtle/50 p-5" aria-live="polite">
         {messages.length === 0 ? (
-          <p className="py-8 text-center text-sm text-muted">No messages yet. Questions about the work go here.</p>
+          <div className="flex flex-col items-center py-8 text-center">
+            <span className="grid size-12 place-items-center rounded-2xl bg-surface text-faint ring-1 ring-line">
+              <ChatIcon size={20} />
+            </span>
+            <p className="mt-3 text-sm font-semibold">No messages yet</p>
+            <p className="text-xs text-muted">Questions about the work go here.</p>
+          </div>
         ) : (
           messages.map((m) => {
             const mine = m.sender_id === myId;
@@ -160,6 +168,6 @@ export function ChatPanel({ orderId, myId, closed }: { orderId: string; myId: st
           </div>
         </form>
       )}
-    </Card>
+    </section>
   );
 }

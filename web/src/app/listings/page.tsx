@@ -1,9 +1,10 @@
 import { Suspense } from "react";
 
 import { selectClass } from "@/components/form";
-import { SearchIcon } from "@/components/icons";
+import { SearchIcon, ShieldIcon } from "@/components/icons";
 import { ListingCard } from "@/components/listing-card";
-import { Button, ButtonLink, EmptyState, Loading, Page, PageHeader } from "@/components/ui";
+import { Button, ButtonLink, EmptyState, Loading, Page, cn } from "@/components/ui";
+import { categoryStyle } from "@/lib/category-style";
 import { CATEGORIES } from "@/lib/format";
 import { searchListings } from "@/lib/server-api";
 
@@ -14,10 +15,20 @@ export const metadata = { title: "Browse services · Escrow Marketplace" };
 export default function ListingsPage({ searchParams }: PageProps<"/listings">) {
   return (
     <Page width="xl">
-      <PageHeader
-        title="Browse services"
-        description="Every order is paid into escrow and released only when you accept the work."
-      />
+      <header className="relative mb-8 overflow-hidden rounded-3xl border border-line bg-surface px-6 py-10 sm:px-10 sm:py-12">
+        <div aria-hidden className="bg-glow absolute inset-0" />
+        <div aria-hidden className="bg-grid absolute inset-0" />
+        <div className="relative max-w-2xl">
+          <p className="flex items-center gap-2 text-xs font-bold tracking-widest text-brand-text uppercase">
+            <ShieldIcon size={13} />
+            Escrow on every order
+          </p>
+          <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-balance sm:text-5xl">Browse services</h1>
+          <p className="mt-3 text-muted sm:text-lg">
+            Every order is paid into escrow and released only when you accept the work.
+          </p>
+        </div>
+      </header>
       <Suspense fallback={<Loading label="Loading services…" />}>
         {searchParams.then((sp) => (
           <Results params={sp} />
@@ -59,7 +70,7 @@ async function Results({ params }: { params: SearchParams }) {
     <>
       <form
         action="/listings"
-        className="mb-6 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-3 shadow-sm sm:flex-row"
+        className="mb-6 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-3 shadow-lg shadow-indigo-950/5 sm:flex-row"
       >
         <label className="relative flex-1">
           <span className="sr-only">Search services</span>
@@ -86,10 +97,43 @@ async function Results({ params }: { params: SearchParams }) {
         <Button type="submit">Search</Button>
       </form>
 
-      <p className="mb-4 text-sm text-muted">
-        <span className="font-semibold text-fg">{result.total}</span> {result.total === 1 ? "service" : "services"}{" "}
-        found
-      </p>
+      <div className="mb-6 flex flex-wrap items-center gap-2">
+        {[{ value: "", label: "All" }, ...CATEGORIES].map((c) => {
+          const active = category === c.value;
+          const params = new URLSearchParams();
+          if (q) params.set("q", q);
+          if (c.value) params.set("category", c.value);
+          return (
+            <a
+              key={c.value || "all"}
+              href={`/listings${params.size ? `?${params}` : ""}`}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-medium transition",
+                active
+                  ? "border-transparent bg-brand text-brand-fg shadow-sm"
+                  : "border-line bg-surface text-muted hover:border-brand/40 hover:text-fg",
+              )}
+            >
+              {c.value && (
+                <span
+                  className={cn(
+                    "grid size-5 place-items-center rounded-full bg-gradient-to-br text-white",
+                    categoryStyle(c.value).gradient,
+                  )}
+                >
+                  {categoryStyle(c.value).icon(10)}
+                </span>
+              )}
+              {c.label}
+            </a>
+          );
+        })}
+        <p className="ml-auto text-sm text-muted">
+          <span className="font-semibold text-fg">{result.total}</span> {result.total === 1 ? "service" : "services"}{" "}
+          found
+        </p>
+      </div>
 
       {result.items.length === 0 ? (
         <EmptyState
@@ -105,7 +149,7 @@ async function Results({ params }: { params: SearchParams }) {
           }
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {result.items.map((l) => (
             <ListingCard key={l.id} listing={l} />
           ))}

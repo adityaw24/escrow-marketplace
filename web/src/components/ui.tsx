@@ -33,8 +33,11 @@ export function buttonClass({
   block = false,
   className,
 }: { variant?: Variant; size?: Size; block?: boolean; className?: string } = {}): string {
+  // cn does not merge classes, so a caller's "hidden" would lose to inline-flex: leave display to the caller then.
+  const hidden = className?.split(/\s+/).includes("hidden");
   return cn(
-    "inline-flex shrink-0 items-center justify-center font-semibold whitespace-nowrap transition-colors",
+    !hidden && "inline-flex",
+    "shrink-0 items-center justify-center font-semibold whitespace-nowrap transition-colors",
     "disabled:pointer-events-none disabled:opacity-50",
     VARIANT[variant],
     SIZE[size],
@@ -94,7 +97,7 @@ export function Spinner({ className }: { className?: string }) {
 
 /* Layout ------------------------------------------------------------------- */
 
-const WIDTH = { sm: "max-w-md", md: "max-w-3xl", lg: "max-w-5xl", xl: "max-w-6xl" };
+const WIDTH = { sm: "max-w-md", md: "max-w-4xl", lg: "max-w-6xl", xl: "max-w-7xl" };
 
 /** A page's main column: one place for width and spacing. */
 export function Page({
@@ -174,7 +177,7 @@ export type Tone = "neutral" | "brand" | "success" | "warning" | "danger" | "inf
 
 const BADGE: Record<Tone, string> = {
   neutral: "bg-slate-100 text-slate-700 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700",
-  brand: "bg-brand-soft text-brand-text ring-emerald-200 dark:ring-emerald-900",
+  brand: "bg-brand-soft text-brand-text ring-indigo-200 dark:ring-indigo-900",
   success:
     "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900",
   warning: "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900",
@@ -300,7 +303,7 @@ export function Stat({
     <div
       className={cn(
         "rounded-2xl border p-4 shadow-sm sm:p-5",
-        emphasis ? "border-emerald-200 bg-brand-soft dark:border-emerald-900" : "border-line bg-surface",
+        emphasis ? "border-indigo-200 bg-brand-soft dark:border-indigo-900" : "border-line bg-surface",
       )}
     >
       <dt className="text-xs font-medium text-muted">{label}</dt>

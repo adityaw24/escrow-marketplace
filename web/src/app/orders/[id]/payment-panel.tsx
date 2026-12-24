@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 
 import { FormError } from "@/components/form";
-import { LockIcon } from "@/components/icons";
+import { CheckIcon, LockIcon } from "@/components/icons";
 import { Alert, Button, buttonClass } from "@/components/ui";
 import { ApiError, paymentsApi, type Order, type Payment } from "@/lib/api";
-import { formatDateTime, formatRupiah } from "@/lib/format";
+import { formatDateTime, formatPaymentMethod, formatRupiah } from "@/lib/format";
 
 const POLL_EVERY_MS = 5_000;
 const POLL_FOR_MS = 15 * 60_000;
@@ -78,13 +78,29 @@ export function PaymentPanel({ order, onSettled }: Props) {
 
   if (payment?.status === "paid")
     return (
-      <Alert tone="success" title={`Paid ${formatRupiah(payment.amount)}`} className="mb-4">
-        <p>
-          {payment.payment_method && <>Via {payment.payment_method}</>}
-          {payment.paid_at && <> on {formatDateTime(payment.paid_at)}</>}. The money is held until the buyer accepts the
-          work.
+      <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/30">
+        <p className="flex items-center gap-2 font-semibold text-emerald-700 dark:text-emerald-300">
+          <span className="grid size-6 place-items-center rounded-full bg-emerald-500 text-white">
+            <CheckIcon size={13} />
+          </span>
+          Paid {formatRupiah(payment.amount)}
         </p>
-      </Alert>
+        <dl className="mt-3 space-y-1.5 text-sm">
+          {payment.payment_method && (
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Method</dt>
+              <dd className="text-right font-medium">{formatPaymentMethod(payment.payment_method)}</dd>
+            </div>
+          )}
+          {payment.paid_at && (
+            <div className="flex justify-between gap-3">
+              <dt className="text-muted">Paid at</dt>
+              <dd className="text-right font-medium">{formatDateTime(payment.paid_at)}</dd>
+            </div>
+          )}
+        </dl>
+        <p className="mt-3 text-xs text-muted">Held in escrow until the buyer accepts the work.</p>
+      </div>
     );
 
   if (payment?.status === "refund_required")
@@ -133,3 +149,4 @@ export function PaymentPanel({ order, onSettled }: Props) {
     </div>
   );
 }
+

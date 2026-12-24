@@ -1,15 +1,16 @@
-import { LockIcon } from "./icons";
+import { site } from "@/lib/content";
 
-export function SiteFooter() {
+// Cached so the year is read once per cache entry, not during every prerender
+// (cacheComponents refuses an uncached new Date() in a Server Component).
+export async function SiteFooter() {
+  "use cache";
+  const year = new Date().getFullYear();
+
   return (
-    <footer className="border-t border-line">
-      <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-6 text-xs text-muted sm:px-6">
-        <p className="flex items-center gap-1.5">
-          <LockIcon size={13} />
-          Payments are held in escrow and processed by Xendit (test mode: no real money moves).
-        </p>
-        <p>Escrow Marketplace · portfolio project</p>
-      </div>
+    <footer className="mt-auto border-t border-line">
+      <p className="mx-auto w-full max-w-7xl px-4 py-5 text-center text-xs text-faint sm:px-6 lg:px-8">
+        © {year} {site.name}
+      </p>
     </footer>
   );
 }

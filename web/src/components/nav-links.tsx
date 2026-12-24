@@ -30,8 +30,8 @@ function Links({ current }: { current: string }) {
           href={l.href}
           aria-current={active(l.href) ? "page" : undefined}
           className={cn(
-            "rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-            active(l.href) ? "bg-brand-soft text-brand-text" : "text-muted hover:bg-subtle hover:text-fg",
+            "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+            active(l.href) ? "bg-brand text-brand-fg shadow-sm" : "text-muted hover:bg-subtle hover:text-fg",
           )}
         >
           {l.label}

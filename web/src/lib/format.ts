@@ -65,3 +65,17 @@ export function formatPhone(e164: string): string {
   const m = /^\+62(\d{3})(\d{3,4})(\d{3,4})$/.exec(e164);
   return m ? `+62 ${m[1]}-${m[2]}-${m[3]}` : e164;
 }
+
+const ACRONYMS = new Set(["qr", "qris", "va", "bca", "bni", "bri", "bsi", "bjb", "cimb", "ovo", "dana", "id"]);
+
+/** Xendit method codes such as "BANK_TRANSFER SAHABAT_SAMPOERNA", as "Bank transfer · Sahabat Sampoerna". */
+export function formatPaymentMethod(method: string): string {
+  const words = (w: string) =>
+    w
+      .toLowerCase()
+      .split("_")
+      .filter(Boolean)
+      .map((x) => (x === "ewallet" ? "E-wallet" : ACRONYMS.has(x) ? x.toUpperCase() : x[0].toUpperCase() + x.slice(1)))
+      .join(" ");
+  return method.trim().split(/\s+/).map(words).join(" · ");
+}

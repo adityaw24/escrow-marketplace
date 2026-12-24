@@ -3,10 +3,12 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { AlertIcon, CheckIcon, ClockIcon } from "@/components/icons";
-import { Button, ButtonLink, Card, Spinner } from "@/components/ui";
+import { Check, Clock, Loader2, ShieldCheck, TriangleAlert } from "lucide-react";
+import type { ReactNode } from "react";
+
+import { Button, ButtonLink, cn } from "@/components/ui";
 import { ApiError, paymentsApi, type Payment } from "@/lib/api";
-import { formatRupiah } from "@/lib/format";
+import { formatDateTime, formatPaymentMethod, formatRupiah } from "@/lib/format";
 
 const CHECK_EVERY_MS = 3_000; // the API asks Xendit at most this often per payment
 const CHECKS = 10;
@@ -96,19 +98,59 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
   switch (phase.kind) {
     case "checking":
       return (
-        <Panel title="Confirming your payment…" tone="neutral">
-          <p>Checking with Xendit. This usually takes a few seconds; please keep this page open.</p>
+        <Panel title="Confirming your payment" tone="neutral">
+          <p>Checking with Xendit. This usually takes a few seconds, so please keep this page open.</p>
+          <ol className="mx-auto max-w-xs space-y-2.5 text-left">
+            {[
+              { label: "Back from the payment page", done: true },
+              { label: "Checking with Xendit", done: false },
+              { label: "Updating your order", done: false },
+            ].map((s, i) => (
+              <li key={s.label} className="flex items-center gap-3">
+                <span
+                  className={cn(
+                    "grid size-6 shrink-0 place-items-center rounded-full",
+                    s.done ? "bg-emerald-500 text-white" : i === 1 ? "bg-brand-soft text-brand-text" : "bg-subtle text-faint",
+                  )}
+                >
+                  {s.done ? <Check size={13} strokeWidth={3} /> : i === 1 ? <Loader2 size={13} className="animate-spin" /> : <span className="size-1.5 rounded-full bg-current" />}
+                </span>
+                <span className={cn(s.done || i === 1 ? "text-fg" : "text-faint")}>{s.label}</span>
+              </li>
+            ))}
+          </ol>
         </Panel>
       );
     case "paid":
       return (
         <Panel title="Payment confirmed" tone="success">
-          <p>
-            {formatRupiah(phase.payment.amount)}
-            {phase.payment.payment_method && <> via {phase.payment.payment_method}</>} is held in escrow until you
-            accept the work. Taking you back to your order…
-          </p>
-          <div>{backLink("Go to the order now", "primary")}</div>
+          <p>Your money is safe in escrow. The seller is paid only after you accept the work.</p>
+          <dl className="divide-y divide-line rounded-2xl border border-line bg-subtle/50 text-left">
+            <Row label="Amount" value={<span className="text-lg font-extrabold text-fg">{formatRupiah(phase.payment.amount)}</span>} />
+            {phase.payment.payment_method && (
+              <Row
+                label="Paid with"
+                value={<span className="font-semibold text-fg">{formatPaymentMethod(phase.payment.payment_method)}</span>}
+              />
+            )}
+            {phase.payment.paid_at && <Row label="Paid at" value={<span className="text-fg">{formatDateTime(phase.payment.paid_at)}</span>} />}
+            <Row
+              label="Status"
+              value={
+                <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+                  <ShieldCheck size={14} />
+                  Held in escrow
+                </span>
+              }
+            />
+          </dl>
+          <div>
+            <p className="mb-2 text-xs text-faint">Taking you back to your order…</p>
+            <div className="mx-auto mb-5 h-1 max-w-48 overflow-hidden rounded-full bg-subtle">
+              <div className="countdown-bar h-full rounded-full bg-emerald-500" />
+            </div>
+            {backLink("Go to the order now", "primary")}
+          </div>
         </Panel>
       );
     case "not_completed":
@@ -164,26 +206,48 @@ export function ReturnView({ id, failed }: { id: string; failed: boolean }) {
   }
 }
 
-const TONE = {
-  neutral: { ring: "bg-subtle text-muted", icon: <Spinner className="size-6" /> },
-  waiting: { ring: "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300", icon: <ClockIcon size={26} /> },
-  success: { ring: "bg-brand-soft text-brand-text", icon: <CheckIcon size={26} /> },
-  warning: {
-    ring: "bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
-    icon: <AlertIcon size={26} />,
+const TONE: Record<"neutral" | "waiting" | "success" | "warning", { band: string; icon: ReactNode; halo: string }> = {
+  neutral: {
+    band: "from-indigo-500 via-violet-500 to-fuchsia-500",
+    icon: <Loader2 size={30} className="animate-spin" />,
+    halo: "animate-ping",
   },
+  waiting: { band: "from-sky-500 via-blue-500 to-indigo-500", icon: <Clock size={30} />, halo: "" },
+  success: { band: "from-emerald-500 via-teal-500 to-cyan-500", icon: <Check size={32} strokeWidth={3} />, halo: "" },
+  warning: { band: "from-amber-400 via-orange-500 to-rose-500", icon: <TriangleAlert size={30} />, halo: "" },
 };
 
-function Panel({ title, tone, children }: { title: string; tone: keyof typeof TONE; children: React.ReactNode }) {
+function Row({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <Card as="section" className="p-8 text-center">
-      <div aria-live="polite">
-        <span className={`mx-auto mb-5 grid size-14 place-items-center rounded-full ${TONE[tone].ring}`}>
-          {TONE[tone].icon}
-        </span>
-        <h1 className="mb-2 text-xl font-bold tracking-tight">{title}</h1>
-        <div className="space-y-5 text-sm leading-relaxed text-muted">{children}</div>
+    <div className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
+      <dt className="whitespace-nowrap text-muted">{label}</dt>
+      <dd className="text-right">{value}</dd>
+    </div>
+  );
+}
+
+function Panel({ title, tone, children }: { title: string; tone: keyof typeof TONE; children: ReactNode }) {
+  const t = TONE[tone];
+  return (
+    <section className="overflow-hidden rounded-3xl border border-line bg-surface text-center shadow-xl shadow-indigo-500/5">
+      <div className={cn("relative h-28 bg-gradient-to-br", t.band)}>
+        <div aria-hidden className="bg-stripes absolute inset-0 opacity-30" />
       </div>
-    </Card>
+      <div aria-live="polite" className="relative -mt-12 px-6 pb-8 sm:px-10 sm:pb-10">
+        <span className="relative mx-auto grid size-24 place-items-center">
+          {t.halo && <span aria-hidden className={cn("absolute inset-2 rounded-full bg-white/40", t.halo)} />}
+          <span
+            className={cn(
+              "relative grid size-24 place-items-center rounded-full bg-gradient-to-br text-white shadow-xl ring-8 ring-surface",
+              t.band,
+            )}
+          >
+            {t.icon}
+          </span>
+        </span>
+        <h1 className="mt-5 mb-2 text-2xl font-extrabold tracking-tight">{title}</h1>
+        <div className="space-y-6 text-sm leading-relaxed text-muted">{children}</div>
+      </div>
+    </section>
   );
 }
