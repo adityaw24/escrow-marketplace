@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
 // The browser calls the Go API directly on its own origin (NEXT_PUBLIC_API_URL,
@@ -18,6 +19,9 @@ const nextConfig: NextConfig = {
     ];
   },
   turbopack: {
+    // The repo root has its own package-lock.json (Neon's neon.ts tooling), so pin the
+    // root to this app instead of letting Next.js guess.
+    root: path.join(__dirname),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
