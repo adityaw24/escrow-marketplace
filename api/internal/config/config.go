@@ -21,13 +21,13 @@ type Config struct {
 	CORSOrigins  []string `env:"CORS_ORIGINS" envSeparator:"," envDefault:"http://localhost:3001"`
 	CookieSecure bool     `env:"COOKIE_SECURE" envDefault:"false"`
 	// Only for a web app and API without a shared domain (*.vercel.app with
-	// *.fly.dev): send the session cookie cross-site. Needs COOKIE_SECURE.
+	// *.up.railway.app): send the session cookie cross-site. Needs COOKIE_SECURE.
 	// With one domain (yourdomain.com and api.yourdomain.com) leave it off.
 	CookieCrossSite bool `env:"COOKIE_CROSS_SITE" envDefault:"false"`
 
 	// How to find the client IP for rate limits. By default it is the TCP peer.
 	// Set ClientIPHeader when the API is only reachable through a platform that
-	// sets the header itself (Fly.io: Fly-Client-IP, Cloudflare: CF-Connecting-IP).
+	// sets the header itself (Railway: X-Real-IP, Fly.io: Fly-Client-IP, Cloudflare: CF-Connecting-IP).
 	ClientIPHeader string `env:"CLIENT_IP_HEADER"`
 	// Proxies allowed to report the client IP in X-Forwarded-For. Empty trusts none.
 	TrustedProxies []string `env:"TRUSTED_PROXIES" envSeparator:","`

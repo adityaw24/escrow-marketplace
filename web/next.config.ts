@@ -6,6 +6,17 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  // The old production address moves to the custom domain. Preview URLs are untouched.
+  async redirects() {
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "escrow-marketplace-pi.vercel.app" }],
+        destination: "https://escrow.wisnuaditya.id/:path*",
+        permanent: true,
+      },
+    ];
+  },
   turbopack: {
     rules: {
       "*.css": {

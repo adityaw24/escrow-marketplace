@@ -9,7 +9,7 @@ A service marketplace where a buyer's payment is held in escrow and released to 
 
 ## Live demo
 
-**https://escrow-marketplace-pi.vercel.app** (API: https://escrow-marketplace-api.fly.dev)
+**https://escrow.wisnuaditya.id** (API: https://api.escrow.wisnuaditya.id)
 
 | Role | Email | Password | Try |
 |---|---|---|---|
@@ -27,7 +27,7 @@ A service marketplace where a buyer's payment is held in escrow and released to 
 ```
                  pages                         API calls (fetch, credentials: include)
  browser ───────────────▶ web: yourdomain.com      browser ──────────▶ api.yourdomain.com
-                          Next.js on Vercel                            Go API on Fly.io ──▶ PostgreSQL
+                          Next.js on Vercel                            Go API on Railway ──▶ PostgreSQL
                                │                                               ▲
                                └──── Server Components fetch public data ──────┘
 ```
@@ -48,8 +48,8 @@ A service marketplace where a buyer's payment is held in escrow and released to 
 - [x] Background job for order deadlines: cancel unpaid orders, accept deliveries the buyer ignores
 - [x] Realtime chat per order over WebSocket, across API instances with Postgres LISTEN/NOTIFY
 - [x] Admin dashboard: totals, the books, orders (with history and chat for disputes), payments and payouts that need a person
-- [x] Production image and deploy config (Fly.io for the API, Vercel for the web app)
-- [x] Live: web on Vercel (https://escrow-marketplace-pi.vercel.app), API on Fly.io (https://escrow-marketplace-api.fly.dev), Postgres on Neon, Xendit in test mode
+- [x] Production image and deploy setup (Railway for the API, Vercel for the web app)
+- [x] Live: web on Vercel (https://escrow.wisnuaditya.id), API on Railway (https://api.escrow.wisnuaditya.id), Postgres on Neon, Xendit in test mode
 
 ## Run locally
 
@@ -165,57 +165,55 @@ Middleware in `api/internal/middleware` runs on every API request.
 
 Blocked requests get `429` with `Retry-After`. All limits are environment variables (see `api/.env.example`); a rate of `0` turns a limit off.
 
-**Client IP.** By default the client IP is the TCP peer, and `X-Forwarded-For` is ignored, so clients cannot fake their IP to escape the limits. When the API is only reachable through a hosting platform, set `CLIENT_IP_HEADER` to the header that platform sets (Fly.io: `Fly-Client-IP`, Cloudflare: `CF-Connecting-IP`).
+**Client IP.** By default the client IP is the TCP peer, and `X-Forwarded-For` is ignored, so clients cannot fake their IP to escape the limits. When the API is only reachable through a hosting platform, set `CLIENT_IP_HEADER` to the header that platform sets (Railway: `X-Real-IP`, Fly.io: `Fly-Client-IP`, Cloudflare: `CF-Connecting-IP`).
 
 ## Deploying
 
-The API runs on Fly.io as one Docker image; the web app runs on Vercel. Both should use a custom domain on the same site, for example `yourdomain.com` (web) and `api.yourdomain.com` (API), so the session cookie is first-party.
+The API runs on Railway as one Docker image; the web app runs on Vercel. Both should use a custom domain on the same site, for example `yourdomain.com` (web) and `api.yourdomain.com` (API), so the session cookie is first-party.
 
-**Without a domain** (`*.vercel.app` calling `*.fly.dev`), the two are different sites and a `SameSite=Lax` cookie is never sent, so login fails. Set `COOKIE_CROSS_SITE=true` (with `COOKIE_SECURE=true`) to send it as `SameSite=None; Partitioned`. Partitioned (CHIPS) means the browser keeps it only for the web app's site. This works in Chrome and Edge. Browsers that block third-party cookies (Safari, Firefox in strict mode) still refuse it, so treat it as a demo setup. CSRF protection still holds: the API refuses requests whose `Origin` is not in `CORS_ORIGINS`, and JSON requests always need a preflight.
+**Without a domain** (`*.vercel.app` calling `*.up.railway.app`), the two are different sites and a `SameSite=Lax` cookie is never sent, so login fails. Set `COOKIE_CROSS_SITE=true` (with `COOKIE_SECURE=true`) to send it as `SameSite=None; Partitioned`. Partitioned (CHIPS) means the browser keeps it only for the web app's site. This works in Chrome and Edge. Browsers that block third-party cookies (Safari, Firefox in strict mode) still refuse it, so treat it as a demo setup. CSRF protection still holds: the API refuses requests whose `Origin` is not in `CORS_ORIGINS`, and JSON requests always need a preflight.
 
 **The image.** `api/Dockerfile` builds a static binary into a distroless, non-root image of about 40 MB. The migrations are embedded in the binary:
 
 | Command | Does |
 | ------- | ---- |
 | `/app/api` | Serves the API (also runs the payment and payout status checks, the order deadline job and the chat hub) |
-| `/app/api migrate` | Applies pending migrations; Fly runs it before each release (`release_command = "migrate"`, passed to the entrypoint) |
+| `/app/api migrate` | Applies pending migrations; Railway runs it before each deploy as the pre-deploy command |
 | `/app/api promote-admin <email>` | Makes a registered user an admin |
 
 CI builds the image on every pull request.
 
 ### 1. Database
 
-Any Postgres 15+ works (Fly Managed Postgres, Neon, Supabase). The connection must support `LISTEN` for the chat: use a direct or session-mode URL, not a transaction-mode pooler.
+Any Postgres 15+ works (Neon, Supabase, Railway Postgres). The connection must support `LISTEN` for the chat: use a direct or session-mode URL, not a transaction-mode pooler.
 
-### 2. API on Fly.io
+### 2. API on Railway
 
-```bash
-cd api
-fly apps create <your-app-name>          # then put the name in fly.toml
-# edit CORS_ORIGINS and WEB_URL in fly.toml to your web domain
-fly secrets set \
-  DATABASE_URL='postgres://…?sslmode=require' \
-  JWT_SECRET="$(openssl rand -hex 32)" \
-  XENDIT_SECRET_KEY='xnd_production_…' \
-  XENDIT_PAYOUT_SECRET_KEY='xnd_production_…' \
-  XENDIT_CALLBACK_TOKEN='…' \
-  SMTP_USERNAME='you@gmail.com' \
-  SMTP_PASSWORD='<16-character app password>' \
-  MAIL_FROM='Escrow Marketplace <you@gmail.com>'
-fly deploy                               # migrates, then starts the new version
-fly certs add api.yourdomain.com         # then add the DNS records it prints
-fly ssh console -C "/app/api promote-admin you@yourdomain.com"   # after registering
-```
+In Railway, create a service from the GitHub repository and set it up in the service's **Settings**:
 
-`fly.toml` sets `APP_ENV=production`, secure cookies, HSTS, `CLIENT_IP_HEADER=Fly-Client-IP` for rate limits, a `/healthz` check, and keeps one machine always on, because the background work lives in the API. Production refuses to start without a Xendit key, a callback token, SMTP settings, or a 32-character JWT secret.
+| Setting | Value |
+| ------- | ----- |
+| Root Directory | `/api` (Railway builds `api/Dockerfile`) |
+| Watch Paths | `/api/**`, so changes to the web app do not redeploy the API |
+| Pre-deploy Command | `/app/api migrate`. A Railway command replaces the image's entrypoint, so it names the binary |
+| Healthcheck Path | `/healthz` |
+| Replicas | 1. The background jobs take a Postgres lock, so more replicas are safe but not needed |
+| Networking | Custom domain `api.yourdomain.com` with target port `8080`, then add the CNAME and TXT records Railway shows |
+
+Then add the variables below under **Variables**. Railway keeps the service running, which the API needs because the background work lives in it. Production refuses to start without a Xendit key, a callback token, SMTP settings, or a 32-character JWT secret.
+
+To make an admin after registering, run `/app/api promote-admin you@yourdomain.com` with `railway ssh` or as a one-off pre-deploy command.
 
 | Variable | Value |
 | -------- | ----- |
+| `APP_ENV`, `HTTP_ADDR` | `production`, `:8080` |
+| `COOKIE_SECURE`, `HSTS` | `true`, `true` |
+| `CLIENT_IP_HEADER` | `X-Real-IP`: the client address Railway's proxy sets, used by the rate limits |
 | `CORS_ORIGINS` | `https://yourdomain.com`: the only origin allowed to call the API with cookies or open chat sockets |
 | `WEB_URL` | `https://yourdomain.com`: where Xendit sends the buyer back |
 | `DATABASE_URL`, `JWT_SECRET`, `XENDIT_SECRET_KEY`, `XENDIT_CALLBACK_TOKEN` | secrets |
 | `XENDIT_PAYOUT_SECRET_KEY` | secret: a separate key with the money-out permission. Without it, withdrawals are unavailable |
-| `SMTP_HOST`, `SMTP_PORT` | in `fly.toml`: `smtp.gmail.com`, `587` |
+| `SMTP_HOST`, `SMTP_PORT` | `smtp.gmail.com`, `587` |
 | `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM` | secrets: the Gmail address, its app password, and the sender shown to users |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | optional secrets: turn on WhatsApp verification (plus `WHATSAPP_TEMPLATE`, `WHATSAPP_TEMPLATE_LANG`) |
 | `PLATFORM_FEE_BPS`, `MIN_PAYOUT` | platform fee in basis points (default `500` = 5%), smallest withdrawal (default `10000`) |
@@ -234,7 +232,7 @@ Then add `yourdomain.com` under **Domains**.
 
 ### 4. Xendit webhooks
 
-In the Xendit dashboard (live mode), set **Invoices paid** to `https://api.yourdomain.com/api/webhooks/xendit/invoice` and **Payouts** to `https://api.yourdomain.com/api/webhooks/xendit/payout`. Use live keys only in Fly secrets, never in files or chat.
+In the Xendit dashboard (live mode), set **Invoices paid** to `https://api.yourdomain.com/api/webhooks/xendit/invoice` and **Payouts** to `https://api.yourdomain.com/api/webhooks/xendit/payout`. Use live keys only in Railway variables, never in files or chat.
 
 ## Payments (Xendit)
 
@@ -301,7 +299,7 @@ WhatsApp is optional: without `WHATSAPP_ACCESS_TOKEN`, production offers email o
 
 1. Use a dedicated Gmail account for the app if you can. Turn on **2-Step Verification** (Google Account → Security).
 2. Create an **app password**: Google Account → Security → App passwords (or https://myaccount.google.com/apppasswords). Copy the 16 characters.
-3. Locally, put them in `api/.env`: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USERNAME=<the address>`, `SMTP_PASSWORD=<the app password>`. On Fly.io, set the last two (and `MAIL_FROM`) with `fly secrets set`.
+3. Locally, put them in `api/.env`: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USERNAME=<the address>`, `SMTP_PASSWORD=<the app password>`. On Railway, set them (and `MAIL_FROM`) as service variables.
 
 The API only sends over TLS (STARTTLS on 587, or TLS from the start on 465). Gmail sends at most about 500 emails a day from a personal account, and only from the account's own address or a verified alias.
 
