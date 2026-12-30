@@ -40,8 +40,23 @@ export function ChatPanel({ orderId, myId, closed }: { orderId: string; myId: st
     let delay = 1000;
     let stopped = false;
 
-    const connect = () => {
-      socket = new WebSocket(chatApi.streamUrl(orderId, lastId.current));
+    const retryLater = () => {
+      if (stopped) return;
+      setConnection("offline");
+      retry = setTimeout(connect, delay);
+      delay = Math.min(delay * 2, 15_000);
+    };
+
+    const connect = async () => {
+      let url: string;
+      try {
+        url = await chatApi.streamUrl(orderId, lastId.current);
+      } catch {
+        retryLater();
+        return;
+      }
+      if (stopped) return;
+      socket = new WebSocket(url);
       socket.onopen = () => {
         delay = 1000;
         setConnection("live");
@@ -50,14 +65,9 @@ export function ChatPanel({ orderId, myId, closed }: { orderId: string; myId: st
         const event = JSON.parse(e.data) as { type: string; message: ChatMessage };
         if (event.type === "message") setMessages((cur) => merge(cur, [event.message]));
       };
-      socket.onclose = () => {
-        if (stopped) return;
-        setConnection("offline");
-        retry = setTimeout(connect, delay);
-        delay = Math.min(delay * 2, 15_000);
-      };
+      socket.onclose = retryLater;
     };
-    connect();
+    void connect();
 
     return () => {
       stopped = true;

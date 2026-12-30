@@ -34,6 +34,26 @@ func RequireAuth(tokens *TokenManager) gin.HandlerFunc {
 	}
 }
 
+// RequireTicketOrAuth is for the chat socket: it takes the ?ticket= made for the
+// order in the path, or else the session cookie, which works on a shared domain.
+func RequireTicketOrAuth(tokens *TokenManager) gin.HandlerFunc {
+	session := RequireAuth(tokens)
+	return func(c *gin.Context) {
+		ticket, ok := c.GetQuery("ticket")
+		if !ok {
+			session(c)
+			return
+		}
+		userID, err := tokens.ParseTicket(ticket, c.Param("id"))
+		if err != nil {
+			httpx.Error(c, http.StatusUnauthorized, "unauthorized", "invalid or expired ticket")
+			return
+		}
+		c.Set(ctxUserIDKey, userID)
+		c.Next()
+	}
+}
+
 // RequireRole must run after RequireAuth.
 func RequireRole(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {

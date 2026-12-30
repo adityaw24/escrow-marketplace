@@ -9,7 +9,7 @@ A service marketplace where a buyer's payment is held in escrow and released to 
 
 ## Live demo
 
-**https://escrow.wisnuaditya.id** (API: https://api.escrow.wisnuaditya.id)
+**https://escrow.wisnuaditya.id**
 
 | Role | Email | Password | Try |
 |---|---|---|---|
@@ -49,7 +49,7 @@ A service marketplace where a buyer's payment is held in escrow and released to 
 - [x] Realtime chat per order over WebSocket, across API instances with Postgres LISTEN/NOTIFY
 - [x] Admin dashboard: totals, the books, orders (with history and chat for disputes), payments and payouts that need a person
 - [x] Production image and deploy setup (Railway for the API, Vercel for the web app)
-- [x] Live: web on Vercel (https://escrow.wisnuaditya.id), API on Railway (https://api.escrow.wisnuaditya.id), Postgres on Neon, Xendit in test mode
+- [x] Live: web on Vercel (https://escrow.wisnuaditya.id), API on Railway, Postgres on Neon, Xendit in test mode
 
 ## Run locally
 
@@ -169,7 +169,13 @@ Blocked requests get `429` with `Retry-After`. All limits are environment variab
 
 ## Deploying
 
-The API runs on Railway as one Docker image; the web app runs on Vercel. Both should use a custom domain on the same site, for example `yourdomain.com` (web) and `api.yourdomain.com` (API), so the session cookie is first-party.
+The API runs on Railway as one Docker image; the web app runs on Vercel. Browsers only use the web app's domain: `web/vercel.json` passes `/api` on to Railway, so the session cookie is first-party and the API needs no domain of its own.
+
+**Chat sockets** are the exception. Vercel does not pass WebSockets on, so they connect to the API's `railway.app` address, where the cookie is not sent. The page first gets a ticket for that order's chat, valid for 30 seconds.
+
+**The API's own address is closed** with `PROXY_REQUIRED=true`: without Vercel's secret it only serves `/healthz` and chat sockets. Otherwise anyone could skip Vercel and make up the client IP the rate limits rely on.
+
+**Switching** from a separate API domain without downtime: add the `railway.app` domain and `PROXY_SECRET` on Railway, set the Vercel variables and deploy, change the Xendit webhooks, and check that a webhook arrives. Only then set `PROXY_REQUIRED=true` and remove the old API domain. Everyone has to log in once more.
 
 **Without a domain** (`*.vercel.app` calling `*.up.railway.app`), the two are different sites and a `SameSite=Lax` cookie is never sent, so login fails. Set `COOKIE_CROSS_SITE=true` (with `COOKIE_SECURE=true`) to send it as `SameSite=None; Partitioned`. Partitioned (CHIPS) means the browser keeps it only for the web app's site. This works in Chrome and Edge. Browsers that block third-party cookies (Safari, Firefox in strict mode) still refuse it, so treat it as a demo setup. CSRF protection still holds: the API refuses requests whose `Origin` is not in `CORS_ORIGINS`, and JSON requests always need a preflight.
 
@@ -198,7 +204,7 @@ In Railway, create a service from the GitHub repository and set it up in the ser
 | Pre-deploy Command | `/app/api migrate`. A Railway command replaces the image's entrypoint, so it names the binary |
 | Healthcheck Path | `/healthz` |
 | Replicas | 1. The background jobs take a Postgres lock, so more replicas are safe but not needed |
-| Networking | Custom domain `api.yourdomain.com` with target port `8080`, then add the CNAME and TXT records Railway shows |
+| Networking | A generated `railway.app` domain with target port `8080` |
 
 Then add the variables below under **Variables**. Railway keeps the service running, which the API needs because the background work lives in it. Production refuses to start without a Xendit key, a callback token, SMTP settings, or a 32-character JWT secret.
 
@@ -209,6 +215,7 @@ To make an admin after registering, run `/app/api promote-admin you@yourdomain.c
 | `APP_ENV`, `HTTP_ADDR` | `production`, `:8080` |
 | `COOKIE_SECURE`, `HSTS` | `true`, `true` |
 | `CLIENT_IP_HEADER` | `X-Real-IP`: the client address Railway's proxy sets, used by the rate limits |
+| `PROXY_SECRET`, `PROXY_REQUIRED` | secret from `openssl rand -hex 32`, the same as on Vercel; `true` |
 | `CORS_ORIGINS` | `https://yourdomain.com`: the only origin allowed to call the API with cookies or open chat sockets |
 | `WEB_URL` | `https://yourdomain.com`: where Xendit sends the buyer back |
 | `DATABASE_URL`, `JWT_SECRET`, `XENDIT_SECRET_KEY`, `XENDIT_CALLBACK_TOKEN` | secrets |
@@ -225,14 +232,16 @@ Import the repository, set **Root Directory** to `web`, and add:
 
 | Variable | Value |
 | -------- | ----- |
-| `NEXT_PUBLIC_API_URL` | `https://api.yourdomain.com`. It is inlined at build time, so redeploy after changing it |
-| `API_URL` | optional private address for Server Components |
+| `API_ORIGIN` | the API's `https://….up.railway.app` address, without a slash at the end |
+| `PROXY_SECRET` | the same value as on Railway |
+| `NEXT_PUBLIC_API_URL` | `https://yourdomain.com`. It is inlined at build time, so redeploy after changing it |
+| `NEXT_PUBLIC_WS_ORIGIN` | the same address as `API_ORIGIN`, for chat sockets |
 
 Then add `yourdomain.com` under **Domains**.
 
 ### 4. Xendit webhooks
 
-In the Xendit dashboard (live mode), set **Invoices paid** to `https://api.yourdomain.com/api/webhooks/xendit/invoice` and **Payouts** to `https://api.yourdomain.com/api/webhooks/xendit/payout`. Use live keys only in Railway variables, never in files or chat.
+In the Xendit dashboard (live mode), set **Invoices paid** to `https://yourdomain.com/api/webhooks/xendit/invoice` and **Payouts** to `https://yourdomain.com/api/webhooks/xendit/payout`. Use live keys only in Railway variables, never in files or chat.
 
 ## Payments (Xendit)
 

@@ -31,6 +31,10 @@ type Config struct {
 	ClientIPHeader string `env:"CLIENT_IP_HEADER"`
 	// Proxies allowed to report the client IP in X-Forwarded-For. Empty trusts none.
 	TrustedProxies []string `env:"TRUSTED_PROXIES" envSeparator:","`
+	// What Vercel adds to requests it passes on from the web app's address.
+	// With ProxyRequired, only those requests, chat sockets and the health check are served.
+	ProxySecret   string `env:"PROXY_SECRET"`
+	ProxyRequired bool   `env:"PROXY_REQUIRED" envDefault:"false"`
 
 	// Per client IP. A rate of 0 turns that limit off.
 	APIRatePerSecond  float64 `env:"API_RATE_PER_SECOND" envDefault:"20"`
@@ -131,6 +135,12 @@ func Load() (Config, error) {
 	}
 	if len(cfg.JWTSecret) < 32 {
 		return cfg, errors.New("JWT_SECRET must be at least 32 characters")
+	}
+	if cfg.ProxySecret != "" && (len(cfg.ProxySecret) < 32 || cfg.ClientIPHeader == "") {
+		return cfg, errors.New("PROXY_SECRET must be at least 32 characters and needs CLIENT_IP_HEADER")
+	}
+	if cfg.ProxyRequired && cfg.ProxySecret == "" {
+		return cfg, errors.New("PROXY_REQUIRED needs PROXY_SECRET")
 	}
 	if cfg.XenditSecretKey != "" && cfg.XenditCallbackToken == "" {
 		return cfg, errors.New("XENDIT_CALLBACK_TOKEN is required with XENDIT_SECRET_KEY, or webhooks cannot be verified")

@@ -1,5 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "${API_ORIGIN}/api/$1",
+      "env": ["API_ORIGIN"],
+      "transforms": [
+        { "type": "request.headers", "op": "set", "target": { "key": "x-proxy-secret" }, "args": "${PROXY_SECRET}", "env": ["PROXY_SECRET"] }
+      ]
+    }
+  ]
 }

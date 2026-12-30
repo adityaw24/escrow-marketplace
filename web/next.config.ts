@@ -1,8 +1,8 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 
-// The browser calls the Go API directly on its own origin (NEXT_PUBLIC_API_URL,
-// for example https://api.yourdomain.com); the API allows this site via CORS.
+// In production vercel.json passes /api on to the Go API; in development the browser
+// calls it on its own origin (NEXT_PUBLIC_API_URL), which allows this site via CORS.
 
 const nextConfig: NextConfig = {
   cacheComponents: true,

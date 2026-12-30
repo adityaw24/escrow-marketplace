@@ -30,12 +30,13 @@ type Handler struct {
 	hub            *Hub
 	limiter        *middleware.KeyedLimiter
 	originPatterns []string
+	tokens         *auth.TokenManager
 }
 
 // NewHandler serves the chat. hub may be nil: messages still work, without
 // the live stream. limiter caps messages per user; nil turns the cap off.
-func NewHandler(svc *Service, hub *Hub, limiter *middleware.KeyedLimiter, allowedOrigins []string) *Handler {
-	return &Handler{svc: svc, hub: hub, limiter: limiter, originPatterns: originHosts(allowedOrigins)}
+func NewHandler(svc *Service, hub *Hub, limiter *middleware.KeyedLimiter, allowedOrigins []string, tokens *auth.TokenManager) *Handler {
+	return &Handler{svc: svc, hub: hub, limiter: limiter, originPatterns: originHosts(allowedOrigins), tokens: tokens}
 }
 
 // originHosts turns "https://yourdomain.com" into "yourdomain.com", the form
@@ -104,6 +105,20 @@ func (h *Handler) Send(c *gin.Context) {
 		slog.Error("send message", "order_id", orderID, "err", err)
 		httpx.Internal(c)
 	}
+}
+
+// Ticket handles POST /orders/:id/messages/ticket: a short-lived pass for Stream.
+func (h *Handler) Ticket(c *gin.Context) {
+	if _, ok := h.authorize(c); !ok {
+		return
+	}
+	ticket, err := h.tokens.IssueTicket(auth.UserID(c), c.Param("id"))
+	if err != nil {
+		slog.Error("issue chat ticket", "err", err)
+		httpx.Internal(c)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"ticket": ticket})
 }
 
 type event struct {

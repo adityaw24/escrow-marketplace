@@ -1,6 +1,6 @@
 DB_URL ?= postgres://escrow:escrow@localhost:5433/escrow?sslmode=disable
 # Inlined into the web build; point it at production with
-# make web-build API_URL=https://api.escrow.wisnuaditya.id
+# make web-build API_URL=https://escrow.wisnuaditya.id
 API_URL ?= http://localhost:8080
 
 .PHONY: help dev dev-neon neon-branch seed-demo db-up db-down migrate-up migrate-down migrate-new sqlc api admin vet test test-integration \

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-contrib/cors"
@@ -88,6 +89,10 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 	}
 	r.Use(
 		gin.Recovery(),
+		middleware.Proxy(cfg.ProxySecret, cfg.ClientIPHeader, cfg.ProxyRequired, func(path string) bool {
+			// Vercel does not pass WebSockets on, so chat sockets connect here directly.
+			return path == "/healthz" || strings.HasPrefix(path, "/api/v1/orders/") && strings.HasSuffix(path, "/messages/ws")
+		}),
 		middleware.RequestID(),
 		requestLogger(),
 		middleware.SecurityHeaders(cfg.HSTS),
@@ -187,10 +192,11 @@ func NewRouter(cfg config.Config, pool *pgxpool.Pool, opts ...Option) *gin.Engin
 			chatLimit = middleware.NewKeyedLimiter(cfg.ChatMessagesPerMinute/60, cfg.ChatBurst)
 		}
 		chatService := chat.NewService(pool)
-		chatHandler := chat.NewHandler(chatService, o.chatHub, chatLimit, cfg.CORSOrigins)
+		chatHandler := chat.NewHandler(chatService, o.chatHub, chatLimit, cfg.CORSOrigins, tokens)
 		protected.GET("/orders/:id/messages", chatHandler.List)
 		protected.POST("/orders/:id/messages", chatHandler.Send)
-		protected.GET("/orders/:id/messages/ws", chatHandler.Stream)
+		protected.POST("/orders/:id/messages/ticket", chatHandler.Ticket)
+		v1.GET("/orders/:id/messages/ws", auth.RequireTicketOrAuth(tokens), chatHandler.Stream)
 
 		if o.payments != nil {
 			paymentHandler := payment.NewHandler(

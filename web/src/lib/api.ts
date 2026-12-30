@@ -57,12 +57,12 @@ export class ApiError extends Error {
   }
 }
 
-// The API lives on its own origin (in production a subdomain such as
-// https://api.yourdomain.com). NEXT_PUBLIC_ values are inlined at build time.
+// In production this is the web app's own address, and Vercel passes /api on to the API.
+// NEXT_PUBLIC_ values are inlined at build time.
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8080";
 
 // apiFetch calls the Go API from the browser. credentials: "include" sends the
-// httpOnly session cookie, which the API sets on its own domain.
+// httpOnly session cookie.
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_URL}/api/v1${path}`, {
     ...init,
@@ -227,9 +227,15 @@ export const chatApi = {
     apiFetch<{ items: ChatMessage[] }>(`/orders/${orderId}/messages?after=${after}`),
   send: (orderId: string, body: string) =>
     apiFetch<{ id: number }>(`/orders/${orderId}/messages`, { method: "POST", body: JSON.stringify({ body }) }),
-  /** WebSocket URL for the live stream; the session cookie goes with the handshake. */
-  streamUrl: (orderId: string, after: number) =>
-    `${API_URL.replace(/^http/, "ws")}/api/v1/orders/${orderId}/messages/ws?after=${after}`,
+  /**
+   * WebSocket URL for the live stream. Vercel does not pass sockets on, so they go to the
+   * API's own domain (NEXT_PUBLIC_WS_ORIGIN), where a ticket stands in for the session cookie.
+   */
+  streamUrl: async (orderId: string, after: number) => {
+    const { ticket } = await apiFetch<{ ticket: string }>(`/orders/${orderId}/messages/ticket`, { method: "POST" });
+    const origin = (process.env.NEXT_PUBLIC_WS_ORIGIN || API_URL).replace(/^http/, "ws");
+    return `${origin}/api/v1/orders/${orderId}/messages/ws?after=${after}&ticket=${encodeURIComponent(ticket)}`;
+  },
 };
 
 export type AdminOverview = {
