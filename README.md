@@ -319,7 +319,7 @@ The API only sends over TLS (STARTTLS on 587, or TLS from the start on 465). Gma
 - a **needs attention** list: payments that arrived after the order was cancelled (refund the buyer), failed payments, failed or returned payouts, and payouts still open after a day;
 - orders, payments and payouts, filterable by status;
 - each order's full history and chat, to settle disputes.
-- a **Webhooks** tab with the two URLs to paste into the Xendit dashboard (with a copy button), when each webhook last arrived, and every status Xendit reported, by webhook or status check. "No webhook received yet" means the dashboard URL or token is not set up.
+- a **Webhooks** tab with the two URLs to paste into the Xendit dashboard (with a copy button), when each webhook last arrived (test deliveries from the dashboard count too), and every status Xendit reported, by webhook or status check. "No webhook received yet" means the dashboard URL or token is not set up.
 
 Registration never creates admins. Promote an existing account instead: `make admin email=you@example.com` locally, or `/app/api promote-admin you@example.com` on the server. The user logs in again to get the new role.
 

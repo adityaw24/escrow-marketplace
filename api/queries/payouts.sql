@@ -42,3 +42,7 @@ SELECT
     COALESCE(SUM(amount) FILTER (WHERE status = 'succeeded'), 0)::BIGINT AS paid_out
 FROM payouts
 WHERE seller_id = $1;
+
+-- name: RecordPayoutWebhookReceipt :exec
+INSERT INTO webhook_receipts (kind) VALUES ('payout')
+ON CONFLICT (kind) DO UPDATE SET received_at = now();

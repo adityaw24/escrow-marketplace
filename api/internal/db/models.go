@@ -164,3 +164,8 @@ type User struct {
 	Phone           *string    `json:"phone"`
 	PhoneVerifiedAt *time.Time `json:"phone_verified_at"`
 }
+
+type WebhookReceipt struct {
+	Kind       string    `json:"kind"`
+	ReceivedAt time.Time `json:"received_at"`
+}

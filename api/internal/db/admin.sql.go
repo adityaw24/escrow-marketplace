@@ -42,7 +42,7 @@ func (q *Queries) AdminAttention(ctx context.Context) (AdminAttentionRow, error)
 }
 
 const adminLastInvoiceWebhook = `-- name: AdminLastInvoiceWebhook :one
-SELECT received_at FROM payment_events WHERE source = 'webhook' ORDER BY received_at DESC LIMIT 1
+SELECT received_at FROM webhook_receipts WHERE kind = 'invoice'
 `
 
 func (q *Queries) AdminLastInvoiceWebhook(ctx context.Context) (time.Time, error) {
@@ -53,7 +53,7 @@ func (q *Queries) AdminLastInvoiceWebhook(ctx context.Context) (time.Time, error
 }
 
 const adminLastPayoutWebhook = `-- name: AdminLastPayoutWebhook :one
-SELECT received_at FROM payout_events WHERE source = 'webhook' ORDER BY received_at DESC LIMIT 1
+SELECT received_at FROM webhook_receipts WHERE kind = 'payout'
 `
 
 func (q *Queries) AdminLastPayoutWebhook(ctx context.Context) (time.Time, error) {

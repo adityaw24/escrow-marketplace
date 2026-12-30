@@ -365,3 +365,12 @@ func nonEmpty(s string) *string {
 	}
 	return &s
 }
+
+// recordReceipt notes that a genuine invoice webhook arrived, even one that
+// changes nothing, such as a dashboard test. It only feeds the admin console,
+// so a failure must not stop the webhook from being processed.
+func (s *Service) recordReceipt(ctx context.Context) {
+	if err := s.q.RecordInvoiceWebhookReceipt(ctx); err != nil {
+		slog.Warn("recording invoice webhook receipt", "err", err)
+	}
+}

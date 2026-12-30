@@ -381,3 +381,12 @@ func (s *Service) inTx(ctx context.Context, fn func(q *db.Queries) error) error 
 	}
 	return tx.Commit(ctx)
 }
+
+// recordReceipt notes that a genuine payout webhook arrived, even one that
+// changes nothing, such as a dashboard test. It only feeds the admin console,
+// so a failure must not stop the webhook from being processed.
+func (s *Service) recordReceipt(ctx context.Context) {
+	if err := s.q.RecordPayoutWebhookReceipt(ctx); err != nil {
+		slog.Warn("recording payout webhook receipt", "err", err)
+	}
+}

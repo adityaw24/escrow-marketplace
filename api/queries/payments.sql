@@ -44,3 +44,7 @@ LIMIT 50;
 
 -- name: GetUserEmail :one
 SELECT email FROM users WHERE id = $1;
+
+-- name: RecordInvoiceWebhookReceipt :exec
+INSERT INTO webhook_receipts (kind) VALUES ('invoice')
+ON CONFLICT (kind) DO UPDATE SET received_at = now();

@@ -127,6 +127,7 @@ func (h *Handler) XenditWebhook(c *gin.Context) {
 		httpx.BadRequest(c, "invalid invoice callback")
 		return
 	}
+	h.svc.recordReceipt(c.Request.Context())
 	outcome, err := h.svc.Apply(c.Request.Context(), inv, "webhook")
 	if err != nil {
 		slog.Error("processing xendit webhook", "invoice_id", inv.ID, "err", err)

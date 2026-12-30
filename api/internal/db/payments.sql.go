@@ -242,6 +242,16 @@ func (q *Queries) LockPayment(ctx context.Context, id uuid.UUID) (Payment, error
 	return i, err
 }
 
+const recordInvoiceWebhookReceipt = `-- name: RecordInvoiceWebhookReceipt :exec
+INSERT INTO webhook_receipts (kind) VALUES ('invoice')
+ON CONFLICT (kind) DO UPDATE SET received_at = now()
+`
+
+func (q *Queries) RecordInvoiceWebhookReceipt(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, recordInvoiceWebhookReceipt)
+	return err
+}
+
 const updatePaymentStatus = `-- name: UpdatePaymentStatus :one
 UPDATE payments SET
     status         = $1,

@@ -212,6 +212,16 @@ func (q *Queries) LockPayout(ctx context.Context, id uuid.UUID) (Payout, error) 
 	return i, err
 }
 
+const recordPayoutWebhookReceipt = `-- name: RecordPayoutWebhookReceipt :exec
+INSERT INTO webhook_receipts (kind) VALUES ('payout')
+ON CONFLICT (kind) DO UPDATE SET received_at = now()
+`
+
+func (q *Queries) RecordPayoutWebhookReceipt(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, recordPayoutWebhookReceipt)
+	return err
+}
+
 const sellerPayoutTotals = `-- name: SellerPayoutTotals :one
 SELECT
     COALESCE(SUM(amount) FILTER (WHERE status IN ('pending', 'processing')), 0)::BIGINT AS in_transit,

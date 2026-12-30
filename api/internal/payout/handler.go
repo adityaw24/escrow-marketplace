@@ -197,6 +197,7 @@ func (h *Handler) XenditWebhook(c *gin.Context) {
 		httpx.BadRequest(c, "invalid payout callback")
 		return
 	}
+	h.svc.recordReceipt(c.Request.Context())
 	outcome, err := h.svc.HandleWebhook(c.Request.Context(), id)
 	if err != nil {
 		// Non-2xx makes Xendit retry later; the reconciler also catches up.

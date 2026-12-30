@@ -65,7 +65,7 @@ ORDER BY received_at DESC
 LIMIT 100;
 
 -- name: AdminLastInvoiceWebhook :one
-SELECT received_at FROM payment_events WHERE source = 'webhook' ORDER BY received_at DESC LIMIT 1;
+SELECT received_at FROM webhook_receipts WHERE kind = 'invoice';
 
 -- name: AdminLastPayoutWebhook :one
-SELECT received_at FROM payout_events WHERE source = 'webhook' ORDER BY received_at DESC LIMIT 1;
+SELECT received_at FROM webhook_receipts WHERE kind = 'payout';
