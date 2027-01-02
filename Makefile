@@ -25,7 +25,7 @@ dev-neon:         ## Run API + web against the Neon dev branch (creates it if mi
 	if [ -z "$$url" ]; then echo "no connection string for Neon branch $(NEON_BRANCH): run neon login"; exit 1; fi; \
 	DATABASE_URL="$$url" $(MAKE) --no-print-directory dev
 
-seed-demo:        ## Create the demo accounts (password demo-password-123) and listings in DB_URL
+seed-demo:        ## Fill DB_URL with demo accounts (password demo-password-123), listings, orders, chat and a payout
 	cd api && DATABASE_URL="$(DB_URL)" go run ./cmd/api seed-demo
 
 db-up:            ## Start Postgres in Docker

@@ -22,6 +22,8 @@ A service marketplace where a buyer's payment is held in escrow and released to 
 - To see the whole flow, open the buyer and the seller in two browser profiles: chat is live, and the order updates for both.
 - These are shared demo accounts with demo data. Do not enter real personal or payment details.
 
+`make seed-demo` fills a database (`DB_URL`, the local Docker one by default) with this demo data: the three accounts above, five more sellers and three more buyers (same password), 19 listings across every category, and 20 orders in every status with their history, chat messages, payments, ledger entries and one settled payout. Open orders stay inside the payment and auto-accept windows, so the background jobs leave them alone right after seeding. It is safe to run again: orders are only added the first time, and orders already in the database are left alone. It refuses to run with `APP_ENV=production`.
+
 ## Architecture
 
 ```
